@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="countdownPresets" type="StringList">
+      <default>15,30,45,60</default>
+    </entry>
+    <entry name="timePresets" type="StringList">
+      <default></default>
+    </entry>
+    <entry name="countdownPresetsDescending" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="timePresetsDescending" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="menuOrder" type="StringList">
+      <default>alarm-clock,alarm-timer,clock,timer</default>
+    </entry>
+    <entry name="screenSleepPosition" type="String">
+      <default>top</default>
+    </entry>
+    <entry name="showAlarmTime" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="showAlarmCountdown" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="showShutdownTime" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="showShutdownCountdown" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="showLargeClockFace" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="pinClockFaceOnActivation" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="clockFaceColour" type="String">
+      <default></default>
+    </entry>
+    <entry name="alarmBehaviour" type="String">
+      <default>both</default>
+    </entry>
+    <entry name="alarmSound" type="String">
+      <default></default>
+    </entry>
+    <entry name="timeDisplayFormat" type="String">
+      <default>12</default>
+    </entry>
+    <entry name="countdownDisplayFormat" type="String">
+      <default>minutes</default>
+    </entry>
+    <entry name="countdownSecondsDisplay" type="String">
+      <default>last-minute</default>
+    </entry>
+    <entry name="defaultScreenSleep" type="String">
+      <default>remember</default>
+    </entry>
+    <entry name="lastScreenSleep" type="Bool">
+      <default>false</default>
+    </entry>
+  </group>
+</kcfg>

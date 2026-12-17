@@ -1,0 +1,56 @@
+{
+  "KPlugin": {
+    "Id": "nomenluni.chronos",
+    "Name": "Chronos",
+    "Description": "Alarms and scheduled shutdowns with sleep inhibition",
+    "Icon": "chronometer",
+    "Category": "Date and Time",
+    "Version": "0.1.67",
+    "License": "GPL-3.0-or-later",
+    "Authors": [
+      {
+        "Name": "nomen luni"
+      },
+      {
+        "Name": "Davide Bettio"
+      },
+      {
+        "Name": "Michael Abrahams"
+      },
+      {
+        "Name": "Fushan Wen"
+      },
+      {
+        "Name": "Łukasz Korbel"
+      },
+      {
+        "Name": "Bernhard Friedreich"
+      }
+    ],
+    "Website": "https://github.com/Nomen-Luni/Chronos",
+    "BugReportUrl": "https://github.com/Nomen-Luni/Chronos/issues",
+    "OtherContributors": [
+      {
+        "Name": "Authors of the original Timer widget on which Chronos is based (below)",
+        "Website": "https://invent.kde.org/plasma/kdeplasma-addons/-/tree/v6.7.5/applets/timer"
+      },
+      {
+        "Name": "Davide Bettio"
+      },
+      {
+        "Name": "Michael Abrahams"
+      },
+      {
+        "Name": "Fushan Wen"
+      },
+      {
+        "Name": "Łukasz Korbel"
+      },
+      {
+        "Name": "Bernhard Friedreich"
+      }
+    ]
+  },
+  "KPackageStructure": "Plasma/Applet",
+  "X-Plasma-API-Minimum-Version": "6.6"
+}
