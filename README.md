@@ -1,5 +1,7 @@
 # Chronos
 
+![preview.png](./preview.png)
+
 A customisable alarm and scheduled shutdown widget for KDE Plasma 6, allowing you to schedule events at a specified time or after a countdown directly from the panel popup.
 
 Chronos is based on the [KDE Timer widget](https://invent.kde.org/plasma/kdeplasma-addons/-/tree/v6.7.5/applets/timer) from `kdeplasma-addons` 6.7.5. Many thanks to the original authors for the original widget and for making its source code available.
@@ -58,9 +60,9 @@ If Chronos is available on the KDE Store:
 
 6. Alternatively, install the release ZIP from the terminal (substitute the downloaded release filename):
 
-	```bash
-    	kpackagetool6 -t Plasma/Applet -i Chronos-0.1.68-install.zip
-	```
+   ```bash
+   	kpackagetool6 -t Plasma/Applet -i Chronos-0.1.68-install.zip
+   ```
 
 Use `-u` instead of `-i` to upgrade an existing installation.
 
