@@ -16,7 +16,9 @@ Item {
     Layout.preferredWidth: Kirigami.Units.gridUnit * 20
     Layout.preferredHeight: Kirigami.Units.gridUnit * 8
     Layout.minimumWidth: Kirigami.Units.gridUnit * 12
-    Layout.minimumHeight: Kirigami.Units.gridUnit * 5
+    // Keep the original popup height even if Plasma remembers a resized height.
+    Layout.minimumHeight: Layout.preferredHeight
+    Layout.maximumHeight: Layout.preferredHeight
 
     ColumnLayout {
         anchors.fill: parent

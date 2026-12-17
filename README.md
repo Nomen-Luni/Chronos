@@ -56,11 +56,11 @@ If Chronos is available on the KDE Store:
 
 5. Select the package file and confirm installation.
 
-Alternatively, install the release ZIP from the terminal (substitute the downloaded release filename):
+6. Alternatively, install the release ZIP from the terminal (substitute the downloaded release filename):
 
-```bash
-kpackagetool6 -t Plasma/Applet -i Chronos-0.1.67-install.zip
-```
+	```bash
+    	kpackagetool6 -t Plasma/Applet -i Chronos-0.1.68-install.zip
+	```
 
 Use `-u` instead of `-i` to upgrade an existing installation.
 
@@ -86,7 +86,7 @@ Use `-u` instead of `-i` to upgrade an existing installation.
    systemctl --user restart plasma-plasmashell.service
    ```
 
-Add Chronos to your panel or desktop from the Widgets page. The original KDE Timer widget remains unaffected.
+4. Add Chronos to your panel or desktop from the Widgets page. The original KDE Timer widget remains unaffected.
 
 ## Usage
 

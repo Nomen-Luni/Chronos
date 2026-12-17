@@ -1,6 +1,6 @@
 # Chronos — Design
 
-Chronos is a standalone, QML-only adaptation of the KDE Plasma Timer applet from `kdeplasma-addons` 6.7.5. This document describes the implementation as of Chronos 0.1.67.
+Chronos is a standalone, QML-only adaptation of the KDE Plasma Timer applet from `kdeplasma-addons` 6.7.5. This document describes the implementation as of Chronos 0.1.69.
 
 ## Design principles
 
@@ -16,19 +16,19 @@ Chronos is a standalone, QML-only adaptation of the KDE Plasma Timer applet from
 
 `main.qml` coordinates actions, dialogs, widget lifecycle and display bindings. The presentation layer formats the raw deadline and remaining seconds; `SystemAPI.qml` remains responsible for system interaction and event state.
 
-| Component | Responsibility |
-| --- | --- |
-| `SystemAPI.qml` | Shared event state, scheduling, cancellation, expiry, sleep inhibition and system actions. |
-| `main.qml` | UI coordination, menu actions, configuration bindings and clock face management. |
-| `CompactRepresentation.qml`, `FullRepresentation.qml` | Passive panel display and large clock face. |
-| `TimerDialog.qml`, `ReplaceDialog.qml` | Custom scheduling input and replacement confirmation; neither calls system services. |
-| `PresetMenu.qml` | Shared implementation of the four scheduling submenus. |
-| `PresetSettings.qml`, `PaddedSpinBox.qml` | Shared preset editor and numeric input with deferred zero-padding. The numeric editor is also used in custom dialogs. |
-| `PresetTimes.js` | Time parsing, validation, deadline calculation, formatting, sorting and duplicate detection. |
-| `MenuOrder.js` | Validation and construction of the configured popup menu order. |
-| `AlarmBehaviourCombo.qml` | Shared alarm behaviour selector for settings and custom alarm dialogs. |
-| `AlarmPlayer.qml` | Audio playback through Qt Multimedia, used for both alarm dispatch and sound preview. |
-| `contents/config/main.xml` | Persistent widget preferences and initial preset lists. |
+| Component                                             | Responsibility                                                                                                        |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `SystemAPI.qml`                                       | Shared event state, scheduling, cancellation, expiry, sleep inhibition and system actions.                            |
+| `main.qml`                                            | UI coordination, menu actions, configuration bindings and clock face management.                                      |
+| `CompactRepresentation.qml`, `FullRepresentation.qml` | Passive panel display and large clock face.                                                                           |
+| `TimerDialog.qml`, `ReplaceDialog.qml`                | Custom scheduling input and replacement confirmation; neither calls system services.                                  |
+| `PresetMenu.qml`                                      | Shared implementation of the four scheduling submenus.                                                                |
+| `PresetSettings.qml`, `PaddedSpinBox.qml`             | Shared preset editor and numeric input with deferred zero-padding. The numeric editor is also used in custom dialogs. |
+| `PresetTimes.js`                                      | Time parsing, validation, deadline calculation, formatting, sorting and duplicate detection.                          |
+| `MenuOrder.js`                                        | Validation and construction of the configured popup menu order.                                                       |
+| `AlarmBehaviourCombo.qml`                             | Shared alarm behaviour selector for settings and custom alarm dialogs.                                                |
+| `AlarmPlayer.qml`                                     | Audio playback through Qt Multimedia, used for both alarm dispatch and sound preview.                                 |
+| `contents/config/main.xml`                            | Persistent widget preferences and initial preset lists.                                                               |
 
 ## Scheduling and event lifecycle
 
@@ -66,12 +66,12 @@ Chronos cannot execute while the system is suspended or hibernated. It does not 
 
 ## Timing and polling
 
-| Timer | Interval | Purpose |
-| --- | --- | --- |
-| `displayTicker` | 1 second, recurring | Updates the current time and checks the deadline, only while an event is active and a widget instance exists. |
-| `settle` | 5.5 seconds, one-shot | Allows PowerDevil to settle before the initial inhibitor verification. |
-| `screenOffDelay` | 1 second, one-shot | Delays the optional display power-off request. |
-| `clockOpenDelay` | 150 ms, one-shot | Avoids a Plasma expanded-state race when reopening the large clock face. |
+| Timer            | Interval              | Purpose                                                                                                       |
+| ---------------- | --------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `displayTicker`  | 1 second, recurring   | Updates the current time and checks the deadline, only while an event is active and a widget instance exists. |
+| `settle`         | 5.5 seconds, one-shot | Allows PowerDevil to settle before the initial inhibitor verification.                                        |
+| `screenOffDelay` | 1 second, one-shot    | Delays the optional display power-off request.                                                                |
+| `clockOpenDelay` | 150 ms, one-shot      | Avoids a Plasma expanded-state race when reopening the large clock face.                                      |
 
 There is no recurring Chronos polling while idle and no recurring D-Bus polling in either state. The active ticker reads the system clock locally. Absolute deadlines avoid accumulated tick-count drift; execution is nevertheless subject to the QML event loop and system availability.
 
