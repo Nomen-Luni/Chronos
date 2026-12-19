@@ -19,10 +19,10 @@ function move(order, index, delta) {
     return values
 }
 
-// Build the left-click menu order, including screen-off placement.
+// Build the left-click menu order, including display-off placement.
 function popupOrder(order, position) {
     const modes = validatedOrder(order)
     return position === "bottom"
-        ? modes.concat(["screen-separator", "screen-off"])
-        : ["screen-off", "screen-separator"].concat(modes)
+        ? modes.concat(["display-separator", "display-off"])
+        : ["display-off", "display-separator"].concat(modes)
 }

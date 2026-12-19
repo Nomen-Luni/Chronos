@@ -1,6 +1,6 @@
 # Chronos — Design
 
-Chronos is a standalone, QML-only adaptation of the KDE Plasma Timer applet from `kdeplasma-addons` 6.7.5. This document describes the implementation as of Chronos 0.1.69.
+Chronos is a standalone, QML-only adaptation of the KDE Plasma Timer applet from `kdeplasma-addons` 6.7.5. This document describes the implementation as of Chronos 0.1.71.
 
 ## Design principles
 
@@ -60,7 +60,7 @@ Chronos requests a PowerDevil sleep inhibitor asynchronously on activation and r
 
 If acquisition or verification fails, a KDE warning notification explains that the timer remains active. The tooltip reports the initial verification result, not live protection status. Subsequent loss of inhibition is deliberately not monitored or reported. Replacing an active event reuses its existing verified inhibitor. Removing or completing an event releases any inhibitor, including one whose acquisition is pending. PowerDevil also releases its locks if the Plasma D-Bus client exits.
 
-Display power-off is independent of system sleep inhibition. If selected on successful activation, a one-shot delay requests display power-off one second later using `kscreen-doctor --dpms off`. Cancellation or replacement clears a pending request. The action does not explicitly lock the screen or change automatic locking settings; failure does not cancel the event.
+Display power-off is independent of system sleep inhibition. If selected on successful activation, or requested through **Sleep display now** during an active timer, the same one-shot delay requests display power-off after the initiating widget’s configured delay (1000 ms by default) using `kscreen-doctor --dpms off`. Cancellation or replacement clears a pending request. The action does not explicitly lock the screen or change automatic locking settings; failure does not cancel the event.
 
 Chronos cannot execute while the system is suspended or hibernated. It does not schedule hardware wake-up events. If Plasma survives suspension and the deadline passes while asleep, the event is handled on a subsequent tick after resume.
 
@@ -70,7 +70,7 @@ Chronos cannot execute while the system is suspended or hibernated. It does not 
 | ---------------- | --------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `displayTicker`  | 1 second, recurring   | Updates the current time and checks the deadline, only while an event is active and a widget instance exists. |
 | `settle`         | 5.5 seconds, one-shot | Allows PowerDevil to settle before the initial inhibitor verification.                                        |
-| `screenOffDelay` | 1 second, one-shot    | Delays the optional display power-off request.                                                                |
+| `displayOffDelay` | Configurable, one-shot (1000 ms default) | Delays the optional display power-off request. |
 | `clockOpenDelay` | 150 ms, one-shot      | Avoids a Plasma expanded-state race when reopening the large clock face.                                      |
 
 There is no recurring Chronos polling while idle and no recurring D-Bus polling in either state. The active ticker reads the system clock locally. Absolute deadlines avoid accumulated tick-count drift; execution is nevertheless subject to the QML event loop and system availability.
@@ -83,7 +83,7 @@ Alarm notifications are sent directly through `org.freedesktop.Notifications` wi
 
 ## Presentation and configuration
 
-The left-click menu uses four instances of `PresetMenu.qml`. Its action order is updated at creation and when the configured order or screen-off placement changes, rather than on each opening. The right-click context menu is managed by Plasma. The large clock face is independent of the timer lifecycle: dismissing it does not cancel the event. Completion or removal closes the face and resets the pin.
+The left-click menu uses four instances of `PresetMenu.qml`. Its action order is updated at creation and when the configured order or display-off placement changes, rather than on each opening. The active-timer menu offers **Sleep display now** below **Show clock face**, unless the display sleep checkbox position is set to Hidden. The right-click context menu is managed by Plasma. The large clock face is independent of the timer lifecycle: dismissing it does not cancel the event. Completion or removal closes the face and resets the pin.
 
 Both relative-time submenus share the countdown preset list; both absolute-time submenus share the time preset list. Countdown presets are stored in whole minutes and time presets as 24-hour `HH:mm` strings, independently of display formatting. The settings editor sorts and removes duplicates on saving; popup menus display the saved order directly, without sorting. Invalid configured presets are disabled until corrected in settings. Custom scheduling remains available when a preset list is empty.
 

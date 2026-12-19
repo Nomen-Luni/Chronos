@@ -114,7 +114,7 @@ QtObject {
         return pending.then(() => releaseSleep())
     }
     function clearEvent() {
-        screenOffDelay.stop()
+        displayOffDelay.stop()
         mode = ""
         deadline = 0
         alarmMessage = ""
@@ -131,7 +131,7 @@ QtObject {
     }
     // Both action types share one in-memory deadline. Check shutdown permission
     // at activation, but do not hand any schedule to logind.
-    function activate(newMode, time, message, expectedMode, expectedDeadline, screenOff, behaviour, sound) {
+    function activate(newMode, time, message, expectedMode, expectedDeadline, displayOff, behaviour, sound, displaySleepDelay) {
         if (busy || !clients) {
             error("The timer service is busy or unavailable. Please try again.")
             return Promise.resolve(false)
@@ -159,8 +159,8 @@ QtObject {
             alarmSound = sound || ""
             now = Date.now()
             ensureSleep()
-            screenOffDelay.stop()
-            if (screenOff) screenOffDelay.restart()
+            displayOffDelay.stop()
+            if (displayOff) requestDisplaySleep(displaySleepDelay)
             return true
         }).catch(e => {
             if (clients && generation === sessionGeneration) reportFailure(e)
@@ -224,25 +224,30 @@ QtObject {
         }
         if (behaviour !== "notification") alarmPlayer.playSound(sound)
     }
-    function turnOffScreen() {
+    function requestDisplaySleep(delay = 1000) {
+        if (!active || !clients || Date.now() >= deadline) return
+        displayOffDelay.interval = Number.isFinite(delay) ? Math.max(0, Math.min(10000, Math.round(delay))) : 1000
+        displayOffDelay.restart()
+    }
+    function turnOffDisplay() {
         if (!active || !clients || Date.now() >= deadline) return
         displayCommand.connectSource("kscreen-doctor --dpms off")
     }
-    function screenOffFinished(data) {
+    function displayOffFinished(data) {
         if (data["exit code"] !== 0 || data["exit status"] !== 0) {
-            error("Could not turn off the screen. " + (active ? "The timer is still active. " : "")
+            error("Could not turn off the display. " + (active ? "The timer is still active. " : "")
                   + String(data.stderr || ""))
         }
     }
-    property Timer screenOffDelay: Timer {
+    property Timer displayOffDelay: Timer {
         interval: 1000
-        onTriggered: api.turnOffScreen()
+        onTriggered: api.turnOffDisplay()
     }
     property Plasma5Support.DataSource displayCommand: Plasma5Support.DataSource {
         engine: "executable"
         onNewData: (source, data) => {
             disconnectSource(source)
-            api.screenOffFinished(data)
+            api.displayOffFinished(data)
         }
     }
     property Timer settle: Timer {

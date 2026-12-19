@@ -24,7 +24,7 @@ function environment() {
   const ctx=vm.createContext({Date:{now:()=>clock},Promise,Math,Number,String,Array,Error,console,
     mode:'',deadline:0,alarmMessage:'',alarmBehaviour:'both',alarmSound:'',now:clock,busy:false,activating:false,clients:1,cookie:0,protectedFromSleep:false,
     inhibitionTask:null,sessionGeneration:0,
-    screenOffDelay:{running:false,restart(){this.running=true;},stop(){this.running=false;}},
+    displayOffDelay:{interval:1000,running:false,restart(){this.running=true;},stop(){this.running=false;}},
     displayCommand:{connectSource(command){events.push(['display',command]);}}, settle:{callback:null,restart(){},stop(){}},
     DBus:{uint32:function(n){this.value=n;},SessionBus:{asyncCall(message,resolve,reject){
       assert.equal(message.service,'org.freedesktop.Notifications');assert.equal(message.path,'/org/freedesktop/Notifications');
@@ -54,7 +54,7 @@ const drain=()=>new Promise(resolve=>setImmediate(resolve));
 const settle=async e=>{e.ctx.finishSettle(); await drain();};
 const warning=e=>e.events.filter(x=>x[0]==='error' && x[1].includes('timer is still active'));
 const calls=(e,member)=>e.events.filter(x=>x[0]==='login'&&x[1]===member);
-const start=(e,mode='timer',message='',screen=false,behaviour='both',sound='')=>e.ctx.activate(mode,e.time+600000,message,'',0,screen,behaviour,sound);
+const start=(e,mode='timer',message='',display=false,behaviour='both',sound='',delay)=>e.ctx.activate(mode,e.time+600000,message,'',0,display,behaviour,sound,delay);
 const expire=async e=>{e.advance(600000);e.ctx.tick();await drain();};
 let passed=0;
 async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
@@ -91,18 +91,18 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
     });
     await test(mode+' cancellation prevents expiry and releases inhibitor',async()=>{
       const e=environment();await start(e,mode,'',true);e.ctx.removeTimer();await drain();await expire(e);
-      assert.equal(e.ctx.mode,'');assert.equal(e.ctx.cookie,0);assert.equal(e.ctx.screenOffDelay.running,false);
+      assert.equal(e.ctx.mode,'');assert.equal(e.ctx.cookie,0);assert.equal(e.ctx.displayOffDelay.running,false);
       assert.equal(calls(e,'PowerOff').length,0);assert(!e.events.some(x=>x[0]==='alarm'||x[0]==='sound'));
     });
-    await test(mode+' screen-off is delayed and independent',async()=>{
-      const e=environment();await start(e,mode,'',true);assert.equal(e.ctx.screenOffDelay.running,true);
-      assert(!e.events.some(x=>x[0]==='display'));e.ctx.turnOffScreen();
+    await test(mode+' display-off is delayed and independent',async()=>{
+      const e=environment();await start(e,mode,'',true);assert.equal(e.ctx.displayOffDelay.running,true);
+      assert(!e.events.some(x=>x[0]==='display'));e.ctx.turnOffDisplay();
       assert(e.events.some(x=>x[0]==='display'&&x[1]==='kscreen-doctor --dpms off'));
     });
   }
   for (const status of ['no','na','challenge']) await test('shutdown capability '+status+' rejects activation',async()=>{
     const e=environment();e.ctx.login=()=>Promise.resolve(status);assert.equal(await start(e,'timer','',true),false);
-    assert.equal(e.ctx.mode,'');assert.equal(e.ctx.busy,false);assert.equal(e.ctx.screenOffDelay.running,false);assert.equal(e.ctx.cookie,0);
+    assert.equal(e.ctx.mode,'');assert.equal(e.ctx.busy,false);assert.equal(e.ctx.displayOffDelay.running,false);assert.equal(e.ctx.cookie,0);
     assert(e.events.some(x=>x[0]==='error'));
   });
   await test('D-Bus capability failure does not activate',async()=>{
@@ -114,9 +114,9 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
     assert.equal(e.events.filter(x=>x[0]==='attempt').length,1);assert.equal(e.events.filter(x=>x[0]==='error'&&x[1].includes('Scheduled shutdown failed. blocked')).length,1);
     assert.equal(e.ctx.mode,'');assert.equal(e.ctx.cookie,0);assert.equal(e.ctx.busy,false);
   });
-  await test('replacement in both directions reuses inhibitor and clears screen request',async()=>{
+  await test('replacement in both directions reuses inhibitor and clears display request',async()=>{
     const e=environment();await start(e,'timer','',true);const t=e.ctx.deadline;
-    assert.equal(await e.ctx.activate('alarm-timer',t+1000,'Tea','timer',t,false),true);assert.equal(e.ctx.screenOffDelay.running,false);
+    assert.equal(await e.ctx.activate('alarm-timer',t+1000,'Tea','timer',t,false),true);assert.equal(e.ctx.displayOffDelay.running,false);
     assert.equal(await e.ctx.activate('clock',t+2000,'','alarm-timer',t+1000),true);await settle(e);
     assert.equal(e.ctx.mode,'clock');assert.equal(e.ctx.deadline,t+2000);assert.equal(e.events.filter(x=>x[0]==='inhibit').length,1);assert.equal(calls(e,'PowerOff').length,0);
   });
@@ -191,11 +191,99 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
   await test('last detach cancels shutdown waiting for inhibitor release',async()=>{
     const e=environment();let reply;const power=e.ctx.power;e.ctx.power=(m,s,a)=>m==='UnInhibit'?new Promise(r=>{reply=r;}):power(m,s,a);await start(e);await settle(e);await expire(e);e.ctx.detach();e.ctx.attach();reply();await drain();assert.equal(calls(e,'PowerOff').length,0);assert.equal(e.ctx.busy,false);
   });
-  await test('unchecked screen-off never requests display sleep',async()=>{
-    const e=environment();await start(e);assert.equal(e.ctx.screenOffDelay.running,false);
+  await test('unchecked display-off never requests display sleep',async()=>{
+    const e=environment();await start(e);assert.equal(e.ctx.displayOffDelay.running,false);
   });
-  await test('expiry cancels pending screen-off and failure does not cancel timer',async()=>{
-    const e=environment();await start(e,'alarm-timer','',true);e.ctx.screenOffFinished({'exit code':1,'exit status':0,stderr:'failed'});assert.equal(warning(e).length,1);assert.equal(e.ctx.mode,'alarm-timer');await expire(e);e.ctx.turnOffScreen();assert.equal(e.ctx.screenOffDelay.running,false);assert(!e.events.some(x=>x[0]==='display'));
+  await test('manual display sleep uses the default one-second delay without changing the event',async()=>{
+    const timer=source.match(/property Timer displayOffDelay: Timer \{([^}]+)\}/)[1];
+    assert.match(timer,/interval: 1000/);
+    assert.match(timer,/onTriggered: api\.turnOffDisplay\(\)/);
+    assert(!/repeat: true/.test(timer));
+    for(const mode of ['clock','timer','alarm-clock','alarm-timer']){
+      const e=environment();await start(e,mode);
+      const deadline=e.ctx.deadline;
+      assert.equal(e.ctx.displayOffDelay.running,false);
+      e.ctx.requestDisplaySleep();
+      assert.equal(e.ctx.displayOffDelay.running,true);assert.equal(e.ctx.displayOffDelay.interval,1000);
+      assert(!e.events.some(x=>x[0]==='display'));
+      e.advance(1000);e.ctx.displayOffDelay.stop();e.ctx.turnOffDisplay();
+      assert.deepEqual(e.events.filter(x=>x[0]==='display'),[['display','kscreen-doctor --dpms off']]);
+      assert.equal(e.ctx.mode,mode);assert.equal(e.ctx.deadline,deadline);
+      assert.equal(e.events.filter(x=>x[0]==='inhibit').length,1);
+      assert.equal(calls(e,'PowerOff').length,0);
+      // A second manual request after waking the display uses the same delay.
+      e.ctx.requestDisplaySleep();assert.equal(e.ctx.displayOffDelay.running,true);
+    }
+  });
+  await test('both automatic and manual display sleep use the requested interval',async()=>{
+    for(const mode of ['clock','timer','alarm-clock','alarm-timer']) for(const delay of [0,123,500,1000,2500,10000]){
+      const e=environment();await start(e,mode,'',true,'both','',delay);
+      assert.equal(e.ctx.displayOffDelay.interval,delay);
+      assert.equal(e.ctx.displayOffDelay.running,true);
+      assert(!e.events.some(x=>x[0]==='display'));
+      const deadline=e.ctx.deadline;
+      e.ctx.requestDisplaySleep(1750);
+      assert.equal(e.ctx.displayOffDelay.interval,1750);
+      assert.equal(e.ctx.displayOffDelay.running,true);
+      assert.equal(e.ctx.deadline,deadline);
+      assert(!e.events.some(x=>x[0]==='display'));
+      e.ctx.requestDisplaySleep();
+      assert.equal(e.ctx.displayOffDelay.interval,1000);
+    }
+  });
+  await test('display sleep interval clamps invalid settings and accepts zero',async()=>{
+    const e=environment();await start(e);
+    for(const [delay,expected] of [[-10,0],[10001,10000],[123.6,124],[NaN,1000],[Infinity,1000],[undefined,1000],[0,0]]){
+      e.ctx.requestDisplaySleep(delay);
+      assert.equal(e.ctx.displayOffDelay.interval,expected);
+    }
+  });
+  await test('configured display sleep interval is saved and passed at activation',async()=>{
+    const read=name=>fs.readFileSync(path.join(__dirname,'../contents',name),'utf8');
+    assert.match(read('config/main.xml'), /<entry name="displaySleepDelay" type="Int">\s*<default>1000<\/default>/);
+    const general=read('ui/configGeneral.qml');
+    assert.match(general,/property int cfg_displaySleepDelay: 1000/);
+    assert.match(general,/value: page.cfg_displaySleepDelay/);
+    assert.match(general,/onValueModified: page.cfg_displaySleepDelay = value/);
+    assert.match(read('ui/main.qml'), /api\.activate\(mode, deadline, message, expectedMode, expectedDeadline, displayOff, behaviour, sound,\s*Plasmoid\.configuration\.displaySleepDelay\)/);
+  });
+  await test('manual display sleep is ignored without a live event',async()=>{
+    const e=environment();
+    e.ctx.requestDisplaySleep();assert.equal(e.ctx.displayOffDelay.running,false);
+    await start(e,'alarm-timer');e.advance(600000);
+    e.ctx.requestDisplaySleep();assert.equal(e.ctx.displayOffDelay.running,false);
+    e.ctx.turnOffDisplay();assert(!e.events.some(x=>x[0]==='display'));
+  });
+  await test('removal, expiry and last detach cancel pending manual display sleep',async()=>{
+    for (const clear of [e=>e.ctx.removeTimer(),e=>expire(e),e=>e.ctx.detach()]) {
+      const e=environment();await start(e,'alarm-timer');e.ctx.requestDisplaySleep();
+      assert.equal(e.ctx.displayOffDelay.running,true);
+      await clear(e);await drain();e.ctx.turnOffDisplay();
+      assert.equal(e.ctx.displayOffDelay.running,false);
+      assert(!e.events.some(x=>x[0]==='display'));
+    }
+  });
+  await test('replacement cancels a pending manual display sleep request',async()=>{
+    const e=environment();await start(e);e.ctx.requestDisplaySleep();
+    const deadline=e.ctx.deadline;
+    assert.equal(await e.ctx.activate('alarm-timer',deadline+1000,'Tea','timer',deadline,false),true);
+    assert.equal(e.ctx.displayOffDelay.running,false);
+    assert(!e.events.some(x=>x[0]==='display'));
+  });
+  await test('manual display sleep menu action uses active state and the existing visibility setting',async()=>{
+    const main=fs.readFileSync(path.join(__dirname,'../contents/ui/main.qml'),'utf8');
+    const showBinding=main.match(/readonly property bool showDisplayOff: ([^\n]+)/)[1];
+    const action=main.match(/PlasmaCore\.Action \{\s*id: sleepDisplayAction([\s\S]*?)\n    \}/)[1];
+    const visible=action.match(/visible: ([^\n]+)/)[1];
+    assert.match(action,/onTriggered: api\.requestDisplaySleep\(Plasmoid\.configuration\.displaySleepDelay\)/);
+    for(const position of ['top','bottom','hidden']) for(const active of [false,true]){
+      const showDisplayOff=vm.runInNewContext(showBinding,{Plasmoid:{configuration:{screenSleepPosition:position}}});
+      assert.equal(vm.runInNewContext(visible,{api:{active},root:{showDisplayOff}}),active&&position!=='hidden');
+    }
+    assert.match(main,/action: showClockAction \}\s*PlasmaExtras\.MenuItem \{ action: sleepDisplayAction \}\s*PlasmaExtras\.MenuItem \{ action: removeAction \}/);
+  });
+  await test('expiry cancels pending display-off and failure does not cancel timer',async()=>{
+    const e=environment();await start(e,'alarm-timer','',true);e.ctx.displayOffFinished({'exit code':1,'exit status':0,stderr:'failed'});assert.equal(warning(e).length,1);assert.equal(e.ctx.mode,'alarm-timer');await expire(e);e.ctx.turnOffDisplay();assert.equal(e.ctx.displayOffDelay.running,false);assert(!e.events.some(x=>x[0]==='display'));
   });
   await test('busy activation rejected',async()=>{
     const e=environment();e.ctx.busy=true;assert.equal(await start(e),false);assert.equal(e.ctx.mode,'');

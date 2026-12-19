@@ -12,6 +12,7 @@ KCM.SimpleKCM {
     property string cfg_countdownDisplayFormat: "minutes"
     property string cfg_countdownSecondsDisplay: "last-minute"
     property string cfg_defaultScreenSleep: "remember"
+    property int cfg_displaySleepDelay: 1000
 
     ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
@@ -68,13 +69,13 @@ KCM.SimpleKCM {
             onActivated: page.cfg_countdownSecondsDisplay = currentValue
         }
         QQC2.Label {
-            text: i18n("Sleep screen on activation - default value:")
+            text: i18n("Sleep display on activation - default value:")
             Layout.alignment: Qt.AlignLeft
             Layout.topMargin: Kirigami.Units.gridUnit
         }
         QQC2.ComboBox {
             Layout.alignment: Qt.AlignLeft
-            Accessible.name: i18n("Sleep screen on activation - default value")
+            Accessible.name: i18n("Sleep display on activation - default value")
             textRole: "text"
             valueRole: "value"
             model: [
@@ -87,6 +88,31 @@ KCM.SimpleKCM {
         }
         QQC2.Label {
             text: i18n("This is the value the checkbox will have when Plasma starts")
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignLeft
+            opacity: 0.7
+        }
+        QQC2.Label {
+            text: i18n("Delay before initiating display sleep:")
+            Layout.alignment: Qt.AlignLeft
+            Layout.topMargin: Kirigami.Units.gridUnit
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignLeft
+            QQC2.SpinBox {
+                Accessible.name: i18n("Delay before initiating display sleep")
+                from: 0
+                to: 10000
+                stepSize: 100
+                editable: true
+                value: page.cfg_displaySleepDelay
+                onValueModified: page.cfg_displaySleepDelay = value
+            }
+            QQC2.Label { text: i18n("ms") }
+        }
+        QQC2.Label {
+            text: i18n("Delay to avoid user input action interrupting display sleep")
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignLeft

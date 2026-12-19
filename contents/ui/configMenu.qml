@@ -67,9 +67,9 @@ KCM.SimpleKCM {
         spacing: Kirigami.Units.smallSpacing
 
         RowLayout {
-            QQC2.Label { text: i18n("Sleep screen on activation") }
+            QQC2.Label { text: i18n("Sleep display on activation") }
             QQC2.ComboBox {
-                Accessible.name: i18n("Sleep screen on activation")
+                Accessible.name: i18n("Sleep display on activation")
                 textRole: "text"
                 valueRole: "value"
                 model: [

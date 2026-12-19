@@ -12,7 +12,7 @@ Chronos extends the functionality of the original Timer widget, including:
 - Customisable time and countdown presets, display formats and scheduling menus.
 - Alarm notifications and a bundled alarm sound, with support for system sounds and custom audio files.
 - Optional large clock face with pinning and custom display colour.
-- Automatic sleep inhibition while a timer is active, with optional display power-off on activation.
+- Automatic sleep inhibition while a timer is active, with optional display sleep on activation or during an active timer.
 
 ## AI Usage Statement
 
@@ -101,9 +101,9 @@ Left-click Chronos's panel icon to open the scheduling menu:
 
 Select a preset or **Custom…** to enter a time or delay (in whole minutes). If a specified time has already passed today, the event is scheduled for tomorrow. Custom alarms also allow you to override the default alarm behaviour and enter an optional message.
 
-Select **Sleep screen on activation** to turn off the display when starting a timer, without suspending the computer or explicitly locking the screen.
+Select **Sleep display on activation** to turn off the display when starting a timer, without suspending the computer or explicitly locking the screen.
 
-Whilst a timer is active, select **Show clock face** to open the large clock display or **Remove timer** to cancel the event. The clock face can be pinned to keep it open when it loses focus. Closing it does not cancel the timer. Completed alarm notifications can be dismissed using the **Dismiss** button or the standard close button.
+Whilst a timer is active, select **Show clock face** to open the large clock display, **Sleep display now** to turn off the display after the configured delay, or **Remove timer** to cancel the event. The clock face can be pinned to keep it open when it loses focus. Closing it does not cancel the timer. Completed alarm notifications can be dismissed using the **Dismiss** button or the standard close button.
 
 ### Important notes
 
@@ -124,7 +124,9 @@ Right-click Chronos's panel icon and select **Configure Chronos…**. Each insta
 
   - **Display seconds for countdowns:** Choose `Always`, `Never` (round up to the next minute) or `When <1 minute remains` (default).
 
-  - **Sleep screen on activation - default value:** Choose `Remember last` (default, initially unchecked), `Sleep (checked)` or `Do not sleep (unchecked)` to set the initial state of the popup checkbox. The selection can be overridden in the popup.
+  - **Sleep display on activation - default value:** Choose `Remember last` (default, initially unchecked), `Sleep (checked)` or `Do not sleep (unchecked)` to set the initial state of the popup checkbox. The selection can be overridden in the popup.
+
+  - **Delay before initiating display sleep:** Set the delay in milliseconds (0–10000, default 1000) to allow user input to settle before the display turns off. This applies to both display sleep on activation and **Sleep display now**.
 
 - **Clock face:**
 
@@ -164,7 +166,7 @@ Right-click Chronos's panel icon and select **Configure Chronos…**. Each insta
 
 - **Menu:**
 
-  - **Sleep screen on activation:** Choose `At top` (default), `At bottom` or `Hidden` to position or hide the checkbox in the popup. Hiding the checkbox prevents display power-off without forgetting its selected state.
+  - **Sleep display on activation:** Choose `At top` (default), `At bottom` or `Hidden` to position or hide the checkbox in the popup. Choosing Hidden also hides **Sleep display now** while a timer is active, without forgetting the checkbox’s selected state.
 
   - Use the checkboxes to show or hide the four scheduling options. At least one must remain enabled.
 

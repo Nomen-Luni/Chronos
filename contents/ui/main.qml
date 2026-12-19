@@ -25,8 +25,8 @@ PlasmoidItem {
         : api.mode === "clock" ? "system-shutdown" : "chronometer"
     readonly property string displayTime: formatDisplayTime(api.mode, api.deadline, api.remainingSeconds,
         Plasmoid.configuration.timeDisplayFormat, Plasmoid.configuration.countdownSecondsDisplay, Plasmoid.configuration.countdownDisplayFormat)
-    readonly property bool showScreenOff: Plasmoid.configuration.screenSleepPosition !== "hidden"
-    readonly property bool turnOffScreen: showScreenOff && screenOffAction.checked
+    readonly property bool showDisplayOff: Plasmoid.configuration.screenSleepPosition !== "hidden"
+    readonly property bool turnOffDisplay: showDisplayOff && displayOffAction.checked
     readonly property bool canSetTimer: api.clients > 0 && !api.busy
 
     // Keep the panel compact, even on unusually thick panels.
@@ -49,21 +49,21 @@ PlasmoidItem {
 
     Component.onCompleted: {
         Plasmoid.setInternalAction("chronosPresetNotice", presetNoticeAction)
-        initializeScreenOff()
+        initializeDisplayOff()
         api.attach()
     }
     Connections {
         target: Plasmoid.configuration
-        function onDefaultScreenSleepChanged() { root.initializeScreenOff() }
+        function onDefaultScreenSleepChanged() { root.initializeDisplayOff() }
     }
 
-    function initializeScreenOff() {
+    function initializeDisplayOff() {
         const preference = Plasmoid.configuration.defaultScreenSleep
-        screenOffAction.checked = preference === "yes" ||
+        displayOffAction.checked = preference === "yes" ||
             (preference !== "no" && Plasmoid.configuration.lastScreenSleep)
         // Remember the effective choice, including one set by a fixed default.
-        if (Plasmoid.configuration.lastScreenSleep !== screenOffAction.checked)
-            Plasmoid.configuration.lastScreenSleep = screenOffAction.checked
+        if (Plasmoid.configuration.lastScreenSleep !== displayOffAction.checked)
+            Plasmoid.configuration.lastScreenSleep = displayOffAction.checked
     }
     Component.onDestruction: api.detach()
 
@@ -98,11 +98,12 @@ PlasmoidItem {
     }
 
     function activate(mode, deadline, message, expectedMode, expectedDeadline, behaviour, sound) {
-        const screenOff = root.turnOffScreen
-        api.activate(mode, deadline, message, expectedMode, expectedDeadline, screenOff, behaviour, sound).then(ok => {
+        const displayOff = root.turnOffDisplay
+        api.activate(mode, deadline, message, expectedMode, expectedDeadline, displayOff, behaviour, sound,
+                     Plasmoid.configuration.displaySleepDelay).then(ok => {
             if (!ok || !api.active) return
             root.hideOnWindowDeactivate = !Plasmoid.configuration.pinClockFaceOnActivation
-            if (screenOff) root.expanded = false
+            if (displayOff) root.expanded = false
             else if (Plasmoid.configuration.showLargeClockFace) root.showClock()
         })
     }
@@ -139,10 +140,10 @@ PlasmoidItem {
 
     // Actions used exclusively by the left-click menu.
     PlasmaCore.Action {
-        id: screenOffAction
+        id: displayOffAction
         font: root.menuFont
-        visible: !api.active && root.showScreenOff
-        text: i18n("Sleep screen on activation")
+        visible: !api.active && root.showDisplayOff
+        text: i18n("Sleep display on activation")
         checkable: true
         onTriggered: Plasmoid.configuration.lastScreenSleep = checked
     }
@@ -154,6 +155,15 @@ PlasmoidItem {
         visible: api.active
         enabled: !api.activating
         onTriggered: root.showClock()
+    }
+    PlasmaCore.Action {
+        id: sleepDisplayAction
+        font: root.menuFont
+        text: i18n("Sleep display now")
+        icon.name: "video-display"
+        visible: api.active && root.showDisplayOff
+        enabled: !api.busy
+        onTriggered: api.requestDisplaySleep(Plasmoid.configuration.displaySleepDelay)
     }
     PlasmaCore.Action {
         id: removeAction
@@ -172,7 +182,7 @@ PlasmoidItem {
         vertical: root.isVertical
         // Apply the configured order once at creation and on order changes.
         function updateMenuOrder() {
-            const items = { "screen-off": screenOffMenuItem, "screen-separator": clickScreenSeparator,
+            const items = { "display-off": displayOffMenuItem, "display-separator": clickDisplaySeparator,
                 "alarm-clock": alarmClockMenuItem, "alarm-timer": alarmTimerMenuItem,
                 "clock": clockMenuItem, "timer": timerMenuItem }
             // Inserting an existing item moves it without recreating its submenu.
@@ -245,9 +255,10 @@ PlasmoidItem {
                 enabled: root.canSetTimer
                 visible: !api.active && Plasmoid.configuration.showShutdownCountdown
             }
-            PlasmaExtras.MenuItem { id: screenOffMenuItem; action: screenOffAction }
-            PlasmaExtras.MenuItem { id: clickScreenSeparator; separator: true; visible: !api.active && root.showScreenOff }
+            PlasmaExtras.MenuItem { id: displayOffMenuItem; action: displayOffAction }
+            PlasmaExtras.MenuItem { id: clickDisplaySeparator; separator: true; visible: !api.active && root.showDisplayOff }
             PlasmaExtras.MenuItem { id: showClockMenuItem; action: showClockAction }
+            PlasmaExtras.MenuItem { action: sleepDisplayAction }
             PlasmaExtras.MenuItem { action: removeAction }
         }
         Local.PresetMenu {
