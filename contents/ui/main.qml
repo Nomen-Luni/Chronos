@@ -179,6 +179,7 @@ PlasmoidItem {
         id: compactItem
         displayTime: root.displayTime
         modeIcon: root.modeIcon
+        iconColour: Plasmoid.configuration.taskbarIconColour
         vertical: root.isVertical
         // Apply the configured order once at creation and on order changes.
         function updateMenuOrder() {

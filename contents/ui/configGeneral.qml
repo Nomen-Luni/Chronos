@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
+import QtQuick.Dialogs as Dialogs
 import org.kde.kirigami as Kirigami
 import org.kde.kcmutils as KCM
 
@@ -13,6 +14,7 @@ KCM.SimpleKCM {
     property string cfg_countdownSecondsDisplay: "last-minute"
     property string cfg_defaultScreenSleep: "remember"
     property int cfg_displaySleepDelay: 1000
+    property string cfg_taskbarIconColour: ""
 
     ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
@@ -118,5 +120,39 @@ KCM.SimpleKCM {
             Layout.alignment: Qt.AlignLeft
             opacity: 0.7
         }
+        QQC2.Label {
+            text: i18n("Taskbar icon colour:")
+            Layout.alignment: Qt.AlignLeft
+            Layout.topMargin: Kirigami.Units.gridUnit
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignLeft
+            QQC2.Button {
+                text: i18n("Choose...")
+                onClicked: {
+                    colourDialog.selectedColor = colourSwatch.color
+                    colourDialog.open()
+                }
+            }
+            Rectangle {
+                id: colourSwatch
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+                Layout.preferredHeight: Kirigami.Units.gridUnit
+                color: page.cfg_taskbarIconColour || Kirigami.Theme.textColor
+                border.color: Kirigami.Theme.disabledTextColor
+                border.width: 1
+            }
+            QQC2.Button {
+                text: i18n("Use theme default.")
+                enabled: page.cfg_taskbarIconColour !== ""
+                onClicked: page.cfg_taskbarIconColour = ""
+            }
+        }
+    }
+
+    Dialogs.ColorDialog {
+        id: colourDialog
+        title: i18n("Taskbar icon colour")
+        onAccepted: page.cfg_taskbarIconColour = selectedColor.toString()
     }
 }

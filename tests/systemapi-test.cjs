@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const source = fs.readFileSync(path.join(__dirname, '../contents/ui/SystemAPI.qml'), 'utf8');
 // Top-level QML functions are indented four spaces. Capture complete bodies.
 // A simple delimiter-aware scan handles both single- and multi-line methods.
@@ -43,12 +44,17 @@ function environment() {
   Object.defineProperty(ctx,'active',{get:()=>ctx.mode!==''});
   Object.defineProperty(ctx,'inhibitionPending',{get:()=>ctx.inhibitionTask!==null});
   vm.runInContext(functions.join('\n'),ctx);
+  // Evaluate the actual property binding using the bundled file's local URL.
+  const idBinding=source.match(/readonly property string inhibitorId: ([^\n]+)/)[1];
+  ctx.Qt={resolvedUrl(file){return pathToFileURL(path.join(__dirname,'../contents/ui',file));}};
+  ctx.inhibitorId=vm.runInContext(idBinding,ctx);
+  const verifyInhibition=ctx.checkInhibition;
   ctx.power=(member,sig,args)=>{
-    if(member==='Inhibit'){events.push(['inhibit']);return Promise.resolve(1);}
+    if(member==='Inhibit'){assert.equal(sig,'(ss)');assert.deepEqual(Array.from(args),[ctx.inhibitorId,ctx.inhibitReason]);events.push(['inhibit']);return Promise.resolve(1);}
     assert.equal(member,'UnInhibit');events.push(['release',args[0].value]);return Promise.resolve();
   };
   ctx.checkInhibition=()=>Promise.resolve(true);
-  return {ctx,events,advance(ms){clock+=ms;},get time(){return clock;}};
+  return {ctx,events,verifyInhibition,advance(ms){clock+=ms;},get time(){return clock;}};
 }
 const drain=()=>new Promise(resolve=>setImmediate(resolve));
 const settle=async e=>{e.ctx.finishSettle(); await drain();};
@@ -59,6 +65,28 @@ const expire=async e=>{e.advance(600000);e.ctx.tick();await drain();};
 let passed=0;
 async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
 (async()=>{
+  await test('inhibitor metadata is bundled and local paths are decoded',async()=>{
+    const e=environment();
+    assert.equal(e.ctx.inhibitorId,path.resolve(__dirname,'../contents/ui/Chronos'));
+    const entry=fs.readFileSync(e.ctx.inhibitorId+'.desktop','utf8');
+    assert.match(entry,/^Name=Chronos$/m);assert.match(entry,/^Icon=chronometer$/m);assert.match(entry,/^NoDisplay=true$/m);
+    assert.equal(e.ctx.inhibitorIdentifier('file:///home/a%20b/%25/Chronos.desktop'),'/home/a b/%/Chronos');
+    assert.equal(e.ctx.inhibitorIdentifier('qrc:/Chronos.desktop'),'Chronos');
+    assert.equal(e.ctx.inhibitorIdentifier('file:///bad%XX/Chronos.desktop'),'Chronos');
+    assert.equal(e.ctx.appName,'Chronos');
+  });
+  await test('inhibitor verification matches the same ID passed to PowerDevil',async()=>{
+    const e=environment();
+    let rows=[[{value:e.ctx.inhibitorId},{value:e.ctx.inhibitReason}]];
+    e.ctx.call=(bus,service,path,iface,member,sig,args)=>{
+      assert.equal(member,'ListInhibitions');return Promise.resolve(rows);
+    };
+    assert.equal(await e.verifyInhibition(),true);
+    rows=[['Chronos',e.ctx.inhibitReason]];
+    assert.equal(await e.verifyInhibition(),false);
+    rows=[[e.ctx.inhibitorId,'different reason']];
+    assert.equal(await e.verifyInhibition(),false);
+  });
   await test('display ticker is enabled only for an active event with clients',async()=>{
     // Evaluate the actual QML running binding against mocked event state.
     const binding=source.match(/property Timer displayTicker: Timer \{[^}]*?running: ([^\n]+)/)[1];

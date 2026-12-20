@@ -1,6 +1,6 @@
 # Chronos — Design
 
-Chronos is a standalone, QML-only adaptation of the KDE Plasma Timer applet from `kdeplasma-addons` 6.7.5. This document describes the implementation as of Chronos 0.1.71.
+Chronos is a standalone, QML-only adaptation of the KDE Plasma Timer applet from `kdeplasma-addons` 6.7.5. This document describes the implementation as of Chronos 0.1.72.
 
 ## Design principles
 
@@ -56,7 +56,7 @@ Removing the last widget discards the active event and releases its inhibitor. R
 
 ## Sleep inhibition and display power
 
-Chronos requests a PowerDevil sleep inhibitor asynchronously on activation and retains the returned cookie for release. After a 5.5-second settling delay, it performs a one-shot verification using `ListInhibitions`, matching the Chronos application name and inhibition reason. The check is not a continuous guarantee of protection or a cookie-specific query.
+Chronos requests a PowerDevil sleep inhibitor asynchronously on activation and retains the returned cookie for release. After a 5.5-second settling delay, it performs a one-shot verification using `ListInhibitions`, matching the inhibitor identifier and reason. The identifier is the absolute path to the bundled `contents/ui/Chronos.desktop` entry without its extension; PowerDevil uses this entry to resolve Chronos’s name and icon. No file is installed outside the plasmoid package, and the ordinary application name remains unchanged for notifications. The check is not a continuous guarantee of protection or a cookie-specific query.
 
 If acquisition or verification fails, a KDE warning notification explains that the timer remains active. The tooltip reports the initial verification result, not live protection status. Subsequent loss of inhibition is deliberately not monitored or reported. Replacing an active event reuses its existing verified inhibitor. Removing or completing an event releases any inhibitor, including one whose acquisition is pending. PowerDevil also releases its locks if the Plasma D-Bus client exits.
 

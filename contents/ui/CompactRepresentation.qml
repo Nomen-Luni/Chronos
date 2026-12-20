@@ -9,6 +9,7 @@ Item {
     id: compact
     required property string displayTime
     required property string modeIcon
+    required property string iconColour
     required property bool vertical
     signal clicked()
     implicitWidth: grid.implicitWidth
@@ -25,6 +26,8 @@ Item {
         rowSpacing: 0
         Kirigami.Icon {
             source: compact.modeIcon
+            isMask: compact.iconColour !== ""
+            color: compact.iconColour || "transparent"
             Layout.alignment: Qt.AlignCenter
             Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
             Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium

@@ -61,7 +61,7 @@ If Chronos is available on the KDE Store:
 6. Alternatively, install the release ZIP from the terminal (substitute the downloaded release filename):
 
    ```bash
-   	kpackagetool6 -t Plasma/Applet -i Chronos-0.1.68-install.zip
+   	kpackagetool6 -t Plasma/Applet -i Chronos-0.1.72.plasmoid
    ```
 
 Use `-u` instead of `-i` to upgrade an existing installation.
@@ -127,6 +127,8 @@ Right-click Chronos's panel icon and select **Configure Chronos…**. Each insta
   - **Sleep display on activation - default value:** Choose `Remember last` (default, initially unchecked), `Sleep (checked)` or `Do not sleep (unchecked)` to set the initial state of the popup checkbox. The selection can be overridden in the popup.
 
   - **Delay before initiating display sleep:** Set the delay in milliseconds (0–10000, default 1000) to allow user input to settle before the display turns off. This applies to both display sleep on activation and **Sleep display now**.
+
+  - **Taskbar icon colour:** Select **Choose...** to recolour the panel icon, or **Use theme default.** to restore its original appearance. The countdown text is unchanged.
 
 - **Clock face:**
 

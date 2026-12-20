@@ -9,6 +9,7 @@ import org.kde.plasma.plasma5support as Plasma5Support
 QtObject {
     id: api
     readonly property string appName: "Chronos"
+    readonly property string inhibitorId: inhibitorIdentifier(Qt.resolvedUrl("Chronos.desktop").toString())
     readonly property string inhibitReason: "A timer is active"
     property string mode: "" // alarm-clock, alarm-timer, clock, timer
     property double deadline: 0 // milliseconds since epoch
@@ -28,6 +29,17 @@ QtObject {
     readonly property int remainingSeconds: Math.max(0, Math.ceil((deadline - now) / 1000))
     signal error(string message)
 
+    function inhibitorIdentifier(url) {
+        // PowerDevil appends .desktop to the inhibitor ID when looking up
+        // its display name and icon. KService also accepts an absolute path.
+        // Use the bundled entry rather than installing a separate launcher.
+        if (!url.startsWith("file:///") || !url.endsWith(".desktop")) return appName
+        try {
+            return decodeURIComponent(url.slice(7, -8))
+        } catch (e) {
+            return appName
+        }
+    }
     function isAlarmMode(value) {
         return value === "alarm-clock" || value === "alarm-timer"
     }
@@ -54,7 +66,7 @@ QtObject {
     function inhibitSleep() {
         if (cookie > 0 && protectedFromSleep) return Promise.resolve()
         if (cookie > 0) return releaseSleep().then(() => inhibitSleep())
-        return power("Inhibit", "(ss)", [appName, inhibitReason]).then(value => {
+        return power("Inhibit", "(ss)", [inhibitorId, inhibitReason]).then(value => {
             cookie = Number(unwrap(value))
             if (!(cookie > 0)) throw new Error("PowerDevil did not return an inhibitor cookie.")
             if (!active || !clients) return
@@ -76,7 +88,7 @@ QtObject {
         return call(DBus.SessionBus, "org.kde.Solid.PowerManagement.PolicyAgent",
                     "/org/kde/Solid/PowerManagement/PolicyAgent",
                     "org.kde.Solid.PowerManagement.PolicyAgent", "ListInhibitions", "", []).then(rows => {
-            return Array.from(rows || []).some(row => String(unwrap(row[0])) === appName
+            return Array.from(rows || []).some(row => String(unwrap(row[0])) === inhibitorId
                                                   && String(unwrap(row[1])) === inhibitReason)
         })
     }
