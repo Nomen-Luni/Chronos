@@ -24,18 +24,28 @@ function environment() {
   let clock=1700000000000;
   const ctx=vm.createContext({Date:{now:()=>clock},Promise,Math,Number,String,Array,Error,console,
     mode:'',deadline:0,alarmMessage:'',alarmBehaviour:'both',alarmSound:'',now:clock,busy:false,activating:false,clients:1,cookie:0,protectedFromSleep:false,
-    inhibitionTask:null,sessionGeneration:0,
+    inhibitionTask:null,sessionGeneration:0,pendingPowerWarning:null,activePowerWarning:null,warningSerial:0,
+    i18n:s=>s,i18np:(one,many,n)=>(n===1?one:many).replace('%1',n),
+    warningPlayer:{playSound(sound){events.push(['warning-sound',sound]);},stop(){events.push(['stop-warning-sound']);}},
     displayOffDelay:{interval:1000,running:false,restart(){this.running=true;},stop(){this.running=false;}},
     displayCommand:{connectSource(command){events.push(['display',command]);}}, settle:{callback:null,restart(){},stop(){}},
-    DBus:{uint32:function(n){this.value=n;},SessionBus:{asyncCall(message,resolve,reject){
+    DBus:{uint32:function(n){this.value=n;},byte:function(n){this.value=n;},SessionBus:{asyncCall(message,resolve,reject){
       assert.equal(message.service,'org.freedesktop.Notifications');assert.equal(message.path,'/org/freedesktop/Notifications');
-      assert.equal(message.iface,'org.freedesktop.Notifications');assert.equal(message.member,'Notify');assert.equal(message.signature,'(susssasa{sv}i)');
+      assert.equal(message.iface,'org.freedesktop.Notifications');
+      if(message.member==='CloseNotification'){
+        assert.equal(message.signature,'(u)');events.push(['close-warning',message.arguments[0].value]);resolve({value:undefined});return;
+      }
+      assert.equal(message.member,'Notify');assert.equal(message.signature,'(susssasa{sv}i)');
+      if(message.arguments[3]!=='Alarm'){
+        const args=message.arguments;assert.equal(args[0],'Chronos');assert.equal(args[1].value,0);assert.equal(args[6].urgency.value,2);assert.equal(args[7],0);
+        events.push(['power-warning',args]);resolve({value:123});return;
+      }
       const args=message.arguments;assert.equal(args[0],'Chronos');assert.equal(args[1].value,0);assert.equal(args[3],'Alarm');assert.deepEqual(Array.from(args[5]),['dismiss','Dismiss']);assert.equal(args[6]['suppress-sound'],true);assert.equal(args[7],-1);
       events.push(['alarm',args[4]]);resolve({value:1});
     }},SystemBus:{asyncCall(message,resolve,reject){
       events.push(['login',message.member,message.signature,Array.from(message.arguments)]);
-      if(message.member==='CanPowerOff') resolve({value:'yes'});
-      else if(message.member==='PowerOff') resolve({value:undefined});
+      if(message.member==='CanPowerOff'||message.member==='CanSuspend') resolve({value:'yes'});
+      else if(message.member==='PowerOff'||message.member==='Suspend') resolve({value:undefined});
       else throw new Error('Unexpected logind method '+message.member);
     }}},
     appName:'Chronos',inhibitReason:'A timer is active',
@@ -60,11 +70,191 @@ const drain=()=>new Promise(resolve=>setImmediate(resolve));
 const settle=async e=>{e.ctx.finishSettle(); await drain();};
 const warning=e=>e.events.filter(x=>x[0]==='error' && x[1].includes('timer is still active'));
 const calls=(e,member)=>e.events.filter(x=>x[0]==='login'&&x[1]===member);
+const powerActions=e=>e.events.filter(x=>x[0]==='login'&&['PowerOff','Suspend'].includes(x[1]));
+const modes=['clock','timer','alarm-clock','alarm-timer','sleep-clock','sleep-timer'];
 const start=(e,mode='timer',message='',display=false,behaviour='both',sound='',delay)=>e.ctx.activate(mode,e.time+600000,message,'',0,display,behaviour,sound,delay);
 const expire=async e=>{e.advance(600000);e.ctx.tick();await drain();};
 let passed=0;
 async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
 (async()=>{
+  const warningOptions=(overrides={})=>({enabled:true,advance:30,wakeDisplay:true,sound:'system',...overrides});
+  const startPower=(e,mode='timer',duration=60000,options=warningOptions(),sound='file:///alarm.ogg')=>
+    e.ctx.activate(mode,e.time+duration,'',e.ctx.mode,e.ctx.deadline,false,'both',sound,1000,options);
+  const notifications=e=>e.events.filter(x=>x[0]==='power-warning');
+  const closeCalls=e=>e.events.filter(x=>x[0]==='close-warning');
+  const hitWarning=async(e,ms)=>{e.advance(ms);e.ctx.tick();await drain();};
+  for(const mode of ['clock','timer','sleep-clock','sleep-timer']){
+    await test(mode+' warning fires once and cancels via matching D-Bus action',async()=>{
+      const e=environment();
+      assert.equal(await startPower(e,mode),true);await settle(e);
+      await hitWarning(e,29999);assert.equal(notifications(e).length,0);
+      await hitWarning(e,1);assert.equal(notifications(e).length,1);
+      const args=notifications(e)[0][1];
+      assert.equal(args[3],mode.startsWith('sleep')?'Scheduled sleep':'Scheduled shutdown');
+      assert.equal(args[5][1],'OK');assert.equal(args[5][3],mode.startsWith('sleep')?'Cancel sleep':'Cancel shutdown');assert.equal(args[6]['suppress-sound'],false);
+      assert.equal(args[6]['sound-name'],'message-new-instant');
+      assert.equal(e.ctx.pendingPowerWarning,null);
+      await hitWarning(e,1000);assert.equal(notifications(e).length,1);
+      assert.deepEqual(e.events.filter(x=>x[0]==='display'),[['display','kscreen-doctor --dpms on']]);
+      e.ctx.powerNotificationAction(99,args[5][2]);assert.equal(e.ctx.mode,mode);
+      e.ctx.powerNotificationAction(123,'dismiss');assert.equal(e.ctx.mode,mode);
+      e.ctx.powerNotificationAction({value:123},{value:args[5][2]});await drain();
+      assert.equal(e.ctx.mode,'');assert.deepEqual(closeCalls(e),[['close-warning',123]]);
+      await hitWarning(e,60000);assert.equal(powerActions(e).length,0);
+    });
+  }
+  for(const mode of ['clock','timer','sleep-clock','sleep-timer']){
+    await test(mode+' OK dismisses the warning without cancelling the power event',async()=>{
+      const e=environment();await startPower(e,mode,60000,warningOptions({sound:'alarm'}));await settle(e);
+      await hitWarning(e,30000);
+      const args=notifications(e)[0][1], deadline=e.ctx.deadline, cookie=e.ctx.cookie;
+      assert.deepEqual(Array.from(args[5]).filter((_,i)=>i%2===1),['OK',mode.startsWith('sleep')?'Cancel sleep':'Cancel shutdown']);
+      e.ctx.powerNotificationAction(999,args[5][0]);assert(e.ctx.activePowerWarning);
+      e.ctx.powerNotificationAction({value:123},{value:args[5][0]});await drain();
+      assert.equal(e.ctx.activePowerWarning,null);assert.equal(e.ctx.pendingPowerWarning,null);
+      assert.equal(e.ctx.mode,mode);assert.equal(e.ctx.deadline,deadline);assert.equal(e.ctx.cookie,cookie);
+      assert.deepEqual(closeCalls(e),[['close-warning',123]]);
+      assert.equal(e.events.filter(x=>x[0]==='stop-warning-sound').length,1);
+      e.ctx.powerNotificationAction(123,args[5][2]);assert.equal(e.ctx.mode,mode);
+      await hitWarning(e,1000);assert.equal(notifications(e).length,1);
+      await hitWarning(e,29000);assert.equal(powerActions(e).length,1);
+      assert.equal(powerActions(e)[0][1],mode.startsWith('sleep')?'Suspend':'PowerOff');
+      assert.equal(closeCalls(e).length,1);
+    });
+  }
+  await test('stale OK action cannot dismiss a replacement warning',async()=>{
+    const e=environment();await startPower(e);await hitWarning(e,30000);
+    const old=notifications(e)[0][1][5][0];await startPower(e,'sleep-timer');await hitWarning(e,30000);
+    const current=notifications(e)[1][1][5][0];assert.notEqual(old,current);
+    e.ctx.powerNotificationAction(123,old);assert(e.ctx.activePowerWarning);assert.equal(closeCalls(e).length,1);
+    e.ctx.powerNotificationAction(123,current);assert.equal(e.ctx.activePowerWarning,null);assert.equal(e.ctx.mode,'sleep-timer');
+    assert.equal(closeCalls(e).length,2);
+  });
+  for(const mode of ['alarm-clock','alarm-timer']){
+    await test(mode+' never arms a power notification',async()=>{
+      const e=environment();await startPower(e,mode);assert.equal(e.ctx.pendingPowerWarning,null);
+      await hitWarning(e,30000);assert.equal(notifications(e).length,0);
+      await hitWarning(e,30000);assert.equal(notifications(e).length,0);
+      assert.equal(e.events.filter(x=>x[0]==='alarm').length,1);
+    });
+  }
+  await test('disabled and shorter-than-lead warnings remain disarmed',async()=>{
+    for(const [duration,options] of [[60000,warningOptions({enabled:false})],[29999,warningOptions()]]){
+      const e=environment();await startPower(e,'timer',duration,options);assert.equal(e.ctx.pendingPowerWarning,null);
+      await hitWarning(e,duration-1);assert.equal(notifications(e).length,0);
+      await hitWarning(e,1);assert.equal(notifications(e).length,0);assert.equal(powerActions(e).length,1);
+    }
+  });
+  await test('equal lead is eligible; no wake or sound when disabled',async()=>{
+    const e=environment();await startPower(e,'timer',30000,warningOptions({wakeDisplay:false,sound:'none'}));
+    assert(e.ctx.pendingPowerWarning);await hitWarning(e,1000);
+    const args=notifications(e)[0][1];assert.equal(args[6]['suppress-sound'],true);
+    assert.equal(args[6]['sound-name'],undefined);assert(!e.events.some(x=>x[0]==='display'||x[0]==='warning-sound'));
+    await hitWarning(e,29000);assert.deepEqual(closeCalls(e),[['close-warning',123]]);
+    assert.equal(powerActions(e).length,1);
+  });
+  await test('configured warning sound is independent from alarm and stops on removal',async()=>{
+    const e=environment();await startPower(e,'timer',60000,warningOptions({sound:'alarm'}));await hitWarning(e,30000);
+    assert.equal(notifications(e)[0][1][6]['suppress-sound'],true);
+    assert.deepEqual(e.events.filter(x=>x[0]==='warning-sound'),[['warning-sound','file:///alarm.ogg']]);
+    assert(!e.events.some(x=>x[0]==='sound'));e.ctx.removeTimer();await drain();
+    assert(e.events.some(x=>x[0]==='stop-warning-sound'));assert.equal(closeCalls(e).length,1);
+  });
+  await test('warning does not delay an overdue power event',async()=>{
+    const e=environment();await startPower(e);await hitWarning(e,60001);assert.equal(notifications(e).length,0);
+    assert.equal(powerActions(e).length,1);
+  });
+  await test('replacement dismisses warning and stale action cannot cancel new event',async()=>{
+    const e=environment();await startPower(e);await hitWarning(e,30000);
+    const old=notifications(e)[0][1][5][2];
+    await startPower(e,'sleep-timer');assert.equal(closeCalls(e).length,1);
+    e.ctx.powerNotificationAction(123,old);assert.equal(e.ctx.mode,'sleep-timer');
+    await hitWarning(e,30000);const current=notifications(e)[1][1][5][2];
+    assert.notEqual(old,current);e.ctx.powerNotificationAction(123,old);assert.equal(e.ctx.mode,'sleep-timer');
+    e.ctx.powerNotificationAction(123,current);await drain();assert.equal(e.ctx.mode,'');
+  });
+  await test('late notification reply is closed after cancellation',async()=>{
+    const e=environment();let resolveId;
+    const old=e.ctx.notification;e.ctx.notification=(m,s,a)=>m==='Notify'?new Promise(r=>{resolveId=r;}):old(m,s,a);
+    await startPower(e);await hitWarning(e,30000);e.ctx.removeTimer();await drain();
+    resolveId(777);await drain();assert.deepEqual(closeCalls(e),[['close-warning',777]]);
+  });
+  await test('notification failure leaves power event active and does not retry',async()=>{
+    const e=environment();let calls=0;
+    e.ctx.notification=()=>{calls++;return Promise.reject(new Error('failed'))};
+    await startPower(e);await hitWarning(e,30000);
+    assert.equal(e.ctx.mode,'timer');assert.equal(calls,1);assert.equal(warning(e).length,1);
+    await hitWarning(e,1000);assert.equal(calls,1);
+    await hitWarning(e,29000);assert.equal(powerActions(e).length,1);
+  });
+  await test('removing last widget dismisses warning and blocks stale action',async()=>{
+    const e=environment();await startPower(e);await hitWarning(e,30000);
+    const action=notifications(e)[0][1][5][2];e.ctx.detach();await drain();assert.equal(closeCalls(e).length,1);
+    e.ctx.attach();await startPower(e);e.ctx.powerNotificationAction(123,action);assert.equal(e.ctx.mode,'timer');
+  });
+  await test('wake warning cancels pending display-off',async()=>{
+    const e=environment();await startPower(e,'timer',30000);e.ctx.requestDisplaySleep(10000);
+    assert.equal(e.ctx.displayOffDelay.running,true);await hitWarning(e,1000);assert.equal(e.ctx.displayOffDelay.running,false);
+  });
+  await test('warning eligibility is captured before the asynchronous capability check',async()=>{
+    const e=environment();let allow;
+    e.ctx.login=()=>new Promise(r=>{allow=r;});
+    const activation=startPower(e,'timer',30000);
+    e.advance(2000);allow('yes');assert.equal(await activation,true);
+    assert(e.ctx.pendingPowerWarning);await hitWarning(e,1000);
+    assert.equal(notifications(e).length,1);
+  });
+  await test('power notification settings are persisted, wired and ordered after Menu',async()=>{
+    const read=name=>fs.readFileSync(path.join(__dirname,'../contents',name),'utf8');
+    const xml=read('config/main.xml'), page=read('ui/configPowerNotification.qml');
+    for (const [key,type,value] of [['notifyBeforePowerAction','Bool','true'],['powerNotificationAdvance','Int','30'],['wakeDisplayForNotification','Bool','true'],['powerNotificationSound','String','system']]){
+      assert(xml.includes('<entry name="'+key+'" type="'+type+'">'));
+      assert.match(xml,new RegExp('<entry name="'+key+'"[^>]*>\\s*<default>'+value+'</default>'));
+      assert(page.includes('cfg_'+key));assert(read('ui/main.qml').includes('Plasmoid.configuration.'+key));
+    }
+    assert.match(page,/from: 10/);assert.match(page,/to: 600/);assert.match(page,/enabled: page.cfg_notifyBeforePowerAction/);
+    const categories=read('config/config.qml');assert(categories.indexOf('configMenu.qml')<categories.indexOf('configPowerNotification.qml'));
+    assert.match(source,/DBus.SignalWatcher/);assert.match(source,/function dbusActionInvoked\(id, action\)/);
+  });
+  await test('taskbar icon follows every active mode and returns to the clock when idle',async()=>{
+    const e=environment();
+    const main=fs.readFileSync(path.join(__dirname,'../contents/ui/main.qml'),'utf8');
+    const binding=main.match(/readonly property string modeIcon: ([\s\S]*?)\n    readonly property string eventLabel:/)[1];
+    const expected={'':'chronometer','alarm-clock':'notifications','alarm-timer':'notifications',
+      'sleep-clock':'system-suspend','sleep-timer':'system-suspend','clock':'system-shutdown','timer':'system-shutdown'};
+    for(const [mode,icon] of Object.entries(expected)){
+      e.ctx.mode=mode;assert.equal(vm.runInNewContext(binding,{api:e.ctx}),icon,mode||'idle');
+    }
+    e.ctx.mode='';assert.equal(vm.runInNewContext(binding,{api:e.ctx}),'chronometer');
+  });
+  await test('taskbar icon and timer text share the saved colour with theme defaults',async()=>{
+    const read=name=>fs.readFileSync(path.join(__dirname,'../contents',name),'utf8');
+    const compact=read('ui/CompactRepresentation.qml');
+    const iconBinding=compact.match(/Kirigami.Icon\s*\{[\s\S]*?color: ([^\n]+)/)[1];
+    const textBinding=compact.match(/PlasmaComponents.Label\s*\{[\s\S]*?color: ([^\n]+)/)[1];
+    for(const iconColour of ['#22aaff','#cc2233','']){
+      const context={compact:{iconColour},Kirigami:{Theme:{textColor:'#123456'}}};
+      assert.equal(vm.runInNewContext(iconBinding,context),iconColour||'transparent');
+      assert.equal(vm.runInNewContext(textBinding,context),iconColour||'#123456');
+    }
+    assert.match(compact,/isMask: compact.iconColour !== ""/);
+    assert.match(read('ui/main.qml'),/iconColour: Plasmoid.configuration.taskbarIconColour/);
+    assert.match(read('ui/configGeneral.qml'),/Taskbar icon and time colour/);
+    assert.match(read('config/main.xml'),/<entry name="taskbarIconColour" type="String">/);
+  });
+  await test('active popup cancellation label matches all six scheduling modes',async()=>{
+    const e=environment();
+    const main=fs.readFileSync(path.join(__dirname,'../contents/ui/main.qml'),'utf8');
+    const action=main.match(/id: removeAction\n([\s\S]*?)\n    \}/)[1];
+    const binding=action.match(/text: ([\s\S]*?)\n        icon.name:/)[1];
+    const expected={'alarm-clock':'Cancel alarm','alarm-timer':'Cancel alarm','sleep-clock':'Cancel sleep',
+      'sleep-timer':'Cancel sleep','clock':'Cancel shutdown','timer':'Cancel shutdown'};
+    for(const [mode,label] of Object.entries(expected)){
+      e.ctx.mode=mode;assert.equal(vm.runInNewContext(binding,{api:e.ctx,i18n:s=>s}),label,mode);
+    }
+    assert.match(action,/visible: api.active/);
+    assert.match(action,/onTriggered: api.removeTimer\(\)/);
+  });
   await test('inhibitor metadata is bundled and local paths are decoded',async()=>{
     const e=environment();
     assert.equal(e.ctx.inhibitorId,path.resolve(__dirname,'../contents/ui/Chronos'));
@@ -102,25 +292,26 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
     e.ctx.detach();assert.equal(running(e),false);await drain();
     e.ctx.attach();assert.equal(running(e),false);
   });
-  for (const mode of ['clock','timer','alarm-clock','alarm-timer']) {
+  for (const mode of modes) {
     await test(mode+' uses local deadline and fires exactly once',async()=>{
-      const e=environment(), alarm=mode.startsWith('alarm');
+      const e=environment(), alarm=mode.startsWith('alarm'), sleep=mode.startsWith('sleep');
+      const capability=sleep?'CanSuspend':'CanPowerOff', action=sleep?'Suspend':'PowerOff';
       assert.equal(await start(e,mode,'Tea'),true);
       assert.equal(e.ctx.deadline,e.time+600000);assert.equal(e.ctx.busy,false);
       assert.equal(e.ctx.inhibitionPending,true);
-      assert.equal(calls(e,'CanPowerOff').length,alarm?0:1);
-      assert.equal(calls(e,'PowerOff').length,0);
+      assert.deepEqual(e.events.filter(x=>x[0]==='login'),alarm?[]:[['login',capability,'',[]]]);
+      assert.equal(powerActions(e).length,0);
       await settle(e);assert.equal(e.ctx.protectedFromSleep,true);
       e.advance(599999);e.ctx.tick();await drain();assert.equal(e.ctx.mode,mode);
       e.advance(1);e.ctx.tick();e.ctx.tick();await drain();e.ctx.tick();await drain();
       assert.equal(e.ctx.mode,'');assert.equal(e.ctx.cookie,0);assert.equal(e.ctx.busy,false);
-      if(alarm){assert.deepEqual(e.events.filter(x=>x[0]==='alarm'),[['alarm','Tea']]);assert.equal(calls(e,'PowerOff').length,0);}
-      else {assert.deepEqual(calls(e,'PowerOff'),[['login','PowerOff','(b)',[false]]]);assert(e.events.findIndex(x=>x[0]==='release')<e.events.findIndex(x=>x[1]==='PowerOff'));}
+      if(alarm){assert.deepEqual(e.events.filter(x=>x[0]==='alarm'),[['alarm','Tea']]);assert.equal(powerActions(e).length,0);}
+      else {assert.deepEqual(powerActions(e),[['login',action,'(b)',[false]]]);assert(e.events.findIndex(x=>x[0]==='release')<e.events.findIndex(x=>x[1]===action));assert(!e.events.some(x=>x[0]==='alarm'||x[0]==='sound'));}
     });
     await test(mode+' cancellation prevents expiry and releases inhibitor',async()=>{
       const e=environment();await start(e,mode,'',true);e.ctx.removeTimer();await drain();await expire(e);
       assert.equal(e.ctx.mode,'');assert.equal(e.ctx.cookie,0);assert.equal(e.ctx.displayOffDelay.running,false);
-      assert.equal(calls(e,'PowerOff').length,0);assert(!e.events.some(x=>x[0]==='alarm'||x[0]==='sound'));
+      assert.equal(powerActions(e).length,0);assert(!e.events.some(x=>x[0]==='alarm'||x[0]==='sound'));
     });
     await test(mode+' display-off is delayed and independent',async()=>{
       const e=environment();await start(e,mode,'',true);assert.equal(e.ctx.displayOffDelay.running,true);
@@ -132,6 +323,53 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
     const e=environment();e.ctx.login=()=>Promise.resolve(status);assert.equal(await start(e,'timer','',true),false);
     assert.equal(e.ctx.mode,'');assert.equal(e.ctx.busy,false);assert.equal(e.ctx.displayOffDelay.running,false);assert.equal(e.ctx.cookie,0);
     assert(e.events.some(x=>x[0]==='error'));
+  });
+  for(const status of ['no','na','challenge','inhibited','inhibitor-blocked','challenge-inhibitor-blocked']) await test('sleep capability '+status+' rejects activation',async()=>{
+    const e=environment();e.ctx.login=(member)=>{assert.equal(member,'CanSuspend');return Promise.resolve(status);};
+    assert.equal(await start(e,'sleep-timer','',true),false);
+    assert.equal(e.ctx.mode,'');assert.equal(e.ctx.busy,false);assert.equal(e.ctx.cookie,0);
+    assert.equal(e.ctx.displayOffDelay.running,false);
+    assert(e.events.some(x=>x[0]==='error'&&x[1].startsWith('Sleep')));
+    assert(!e.events.some(x=>x[0]==='inhibit'));
+  });
+  await test('sleep blocked at expiry is reported once without retry or forced suspend',async()=>{
+    const e=environment(), login=e.ctx.login;
+    e.ctx.login=(m,s,a)=>m==='Suspend'?(e.events.push(['login',m,s,Array.from(a)]),Promise.reject(new Error('blocked'))):login(m,s,a);
+    await start(e,'sleep-timer');await settle(e);await expire(e);e.ctx.tick();await drain();
+    assert.deepEqual(powerActions(e),[['login','Suspend','(b)',[false]]]);
+    assert.equal(e.events.filter(x=>x[0]==='error'&&x[1].includes('Scheduled sleep failed. blocked')).length,1);
+    assert.equal(e.ctx.mode,'');assert.equal(e.ctx.cookie,0);assert.equal(e.ctx.busy,false);
+  });
+  await test('sleep waits for a pending inhibitor cookie before dispatch',async()=>{
+    const e=environment();let reply;const power=e.ctx.power;
+    e.ctx.power=(m,s,a)=>m==='Inhibit'?new Promise(r=>{reply=r;}):power(m,s,a);
+    await start(e,'sleep-clock');await expire(e);assert.equal(powerActions(e).length,0);
+    reply(99);await drain();assert.deepEqual(powerActions(e),[['login','Suspend','(b)',[false]]]);
+    assert(e.events.findIndex(x=>x[0]==='release')<e.events.findIndex(x=>x[1]==='Suspend'));
+    assert.equal(e.ctx.cookie,0);assert.equal(e.ctx.busy,false);
+  });
+  await test('last detach cancels suspend waiting for inhibitor release',async()=>{
+    const e=environment();let reply;const power=e.ctx.power;
+    e.ctx.power=(m,s,a)=>m==='UnInhibit'?new Promise(r=>{reply=r;}):power(m,s,a);
+    await start(e,'sleep-timer');await settle(e);await expire(e);e.ctx.detach();e.ctx.attach();reply();await drain();
+    assert.equal(powerActions(e).length,0);assert.equal(e.ctx.busy,false);
+  });
+  await test('replacing alarm with sleep, then shutdown preserves the existing inhibitor',async()=>{
+    const e=environment();await start(e,'alarm-clock','Tea');await settle(e);const deadline=e.ctx.deadline;
+    assert.equal(await e.ctx.activate('sleep-timer',deadline,'','alarm-clock',deadline,false),true);
+    assert.equal(e.ctx.mode,'sleep-timer');assert.equal(calls(e,'CanSuspend').length,1);
+    assert.equal(await e.ctx.activate('timer',deadline,'','sleep-timer',deadline,false),true);
+    assert.equal(e.ctx.mode,'timer');assert.equal(calls(e,'CanPowerOff').length,1);
+    assert.equal(e.events.filter(x=>x[0]==='inhibit').length,1);
+    await expire(e);assert.deepEqual(powerActions(e),[['login','PowerOff','(b)',[false]]]);
+    assert(!e.events.some(x=>x[0]==='alarm'||x[0]==='sound'));
+  });
+  await test('refused sleep replacement preserves the existing shutdown',async()=>{
+    const e=environment();await start(e);const deadline=e.ctx.deadline;
+    const login=e.ctx.login;e.ctx.login=(m,s,a)=>m==='CanSuspend'?Promise.resolve('no'):login(m,s,a);
+    assert.equal(await e.ctx.activate('sleep-clock',deadline,'','timer',deadline,false),false);
+    assert.equal(e.ctx.mode,'timer');assert.equal(e.ctx.deadline,deadline);
+    await expire(e);assert.deepEqual(powerActions(e),[['login','PowerOff','(b)',[false]]]);
   });
   await test('D-Bus capability failure does not activate',async()=>{
     const e=environment();e.ctx.login=()=>Promise.reject(new Error('denied'));assert.equal(await start(e),false);assert.equal(e.ctx.mode,'');assert.equal(e.ctx.busy,false);
@@ -146,7 +384,7 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
     const e=environment();await start(e,'timer','',true);const t=e.ctx.deadline;
     assert.equal(await e.ctx.activate('alarm-timer',t+1000,'Tea','timer',t,false),true);assert.equal(e.ctx.displayOffDelay.running,false);
     assert.equal(await e.ctx.activate('clock',t+2000,'','alarm-timer',t+1000),true);await settle(e);
-    assert.equal(e.ctx.mode,'clock');assert.equal(e.ctx.deadline,t+2000);assert.equal(e.events.filter(x=>x[0]==='inhibit').length,1);assert.equal(calls(e,'PowerOff').length,0);
+    assert.equal(e.ctx.mode,'clock');assert.equal(e.ctx.deadline,t+2000);assert.equal(e.events.filter(x=>x[0]==='inhibit').length,1);assert.equal(powerActions(e).length,0);
   });
   await test('failed replacement preserves existing alarm',async()=>{
     const e=environment();await start(e,'alarm-clock','Tea');const t=e.ctx.deadline;e.ctx.login=()=>Promise.resolve('no');
@@ -202,13 +440,13 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
   });
   await test('shutdown waits for late inhibitor cookie before dispatch',async()=>{
     const e=environment();let reply;const power=e.ctx.power;e.ctx.power=(m,s,a)=>m==='Inhibit'?new Promise(r=>{reply=r;}):power(m,s,a);
-    await start(e);await expire(e);assert.equal(calls(e,'PowerOff').length,0);reply(99);await drain();assert.equal(calls(e,'PowerOff').length,1);assert.equal(e.ctx.cookie,0);assert.equal(e.ctx.busy,false);
+    await start(e);await expire(e);assert.equal(powerActions(e).length,0);reply(99);await drain();assert.equal(calls(e,'PowerOff').length,1);assert.equal(e.ctx.cookie,0);assert.equal(e.ctx.busy,false);
   });
   await test('inhibitor release failure is reported but shutdown still attempted',async()=>{
     const e=environment();const power=e.ctx.power;e.ctx.power=(m,s,a)=>m==='UnInhibit'?Promise.reject(new Error('release failed')):power(m,s,a);await start(e);await settle(e);await expire(e);assert.equal(calls(e,'PowerOff').length,1);assert(e.events.some(x=>x[0]==='error'&&x[1]==='release failed'));
   });
-  for(const mode of ['timer','alarm-clock'])await test('last widget removal discards '+mode,async()=>{
-    const e=environment();await start(e,mode);e.ctx.detach();await drain();e.ctx.attach();await expire(e);assert.equal(e.ctx.mode,'');assert.equal(e.ctx.cookie,0);assert.equal(calls(e,'PowerOff').length,0);assert(!e.events.some(x=>x[0]==='alarm'||x[0]==='sound'));
+  for(const mode of ['timer','alarm-clock','sleep-timer'])await test('last widget removal discards '+mode,async()=>{
+    const e=environment();await start(e,mode);e.ctx.detach();await drain();e.ctx.attach();await expire(e);assert.equal(e.ctx.mode,'');assert.equal(e.ctx.cookie,0);assert.equal(powerActions(e).length,0);assert(!e.events.some(x=>x[0]==='alarm'||x[0]==='sound'));
   });
   await test('non-last widget removal preserves timer',async()=>{
     const e=environment();e.ctx.attach();await start(e);e.ctx.detach();await expire(e);assert.equal(calls(e,'PowerOff').length,1);
@@ -217,7 +455,7 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
     const e=environment();let reply;e.ctx.login=()=>new Promise(r=>{reply=r;});const pending=start(e);e.ctx.detach();e.ctx.attach();reply('yes');assert.equal(await pending,false);assert.equal(e.ctx.mode,'');assert.equal(e.ctx.busy,false);
   });
   await test('last detach cancels shutdown waiting for inhibitor release',async()=>{
-    const e=environment();let reply;const power=e.ctx.power;e.ctx.power=(m,s,a)=>m==='UnInhibit'?new Promise(r=>{reply=r;}):power(m,s,a);await start(e);await settle(e);await expire(e);e.ctx.detach();e.ctx.attach();reply();await drain();assert.equal(calls(e,'PowerOff').length,0);assert.equal(e.ctx.busy,false);
+    const e=environment();let reply;const power=e.ctx.power;e.ctx.power=(m,s,a)=>m==='UnInhibit'?new Promise(r=>{reply=r;}):power(m,s,a);await start(e);await settle(e);await expire(e);e.ctx.detach();e.ctx.attach();reply();await drain();assert.equal(powerActions(e).length,0);assert.equal(e.ctx.busy,false);
   });
   await test('unchecked display-off never requests display sleep',async()=>{
     const e=environment();await start(e);assert.equal(e.ctx.displayOffDelay.running,false);
@@ -227,7 +465,7 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
     assert.match(timer,/interval: 1000/);
     assert.match(timer,/onTriggered: api\.turnOffDisplay\(\)/);
     assert(!/repeat: true/.test(timer));
-    for(const mode of ['clock','timer','alarm-clock','alarm-timer']){
+    for(const mode of modes){
       const e=environment();await start(e,mode);
       const deadline=e.ctx.deadline;
       assert.equal(e.ctx.displayOffDelay.running,false);
@@ -238,13 +476,13 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
       assert.deepEqual(e.events.filter(x=>x[0]==='display'),[['display','kscreen-doctor --dpms off']]);
       assert.equal(e.ctx.mode,mode);assert.equal(e.ctx.deadline,deadline);
       assert.equal(e.events.filter(x=>x[0]==='inhibit').length,1);
-      assert.equal(calls(e,'PowerOff').length,0);
+      assert.equal(powerActions(e).length,0);
       // A second manual request after waking the display uses the same delay.
       e.ctx.requestDisplaySleep();assert.equal(e.ctx.displayOffDelay.running,true);
     }
   });
   await test('both automatic and manual display sleep use the requested interval',async()=>{
-    for(const mode of ['clock','timer','alarm-clock','alarm-timer']) for(const delay of [0,123,500,1000,2500,10000]){
+    for(const mode of modes) for(const delay of [0,123,500,1000,2500,10000]){
       const e=environment();await start(e,mode,'',true,'both','',delay);
       assert.equal(e.ctx.displayOffDelay.interval,delay);
       assert.equal(e.ctx.displayOffDelay.running,true);
@@ -273,7 +511,7 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
     assert.match(general,/property int cfg_displaySleepDelay: 1000/);
     assert.match(general,/value: page.cfg_displaySleepDelay/);
     assert.match(general,/onValueModified: page.cfg_displaySleepDelay = value/);
-    assert.match(read('ui/main.qml'), /api\.activate\(mode, deadline, message, expectedMode, expectedDeadline, displayOff, behaviour, sound,\s*Plasmoid\.configuration\.displaySleepDelay\)/);
+    assert.match(read('ui/main.qml'), /api\.activate\(mode, deadline, message, expectedMode, expectedDeadline, displayOff, behaviour, sound,\s*Plasmoid\.configuration\.displaySleepDelay,\s*\{/);
   });
   await test('manual display sleep is ignored without a live event',async()=>{
     const e=environment();
@@ -311,7 +549,41 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
     assert.match(main,/action: showClockAction \}\s*PlasmaExtras\.MenuItem \{ action: sleepDisplayAction \}\s*PlasmaExtras\.MenuItem \{ action: removeAction \}/);
   });
   await test('expiry cancels pending display-off and failure does not cancel timer',async()=>{
-    const e=environment();await start(e,'alarm-timer','',true);e.ctx.displayOffFinished({'exit code':1,'exit status':0,stderr:'failed'});assert.equal(warning(e).length,1);assert.equal(e.ctx.mode,'alarm-timer');await expire(e);e.ctx.turnOffDisplay();assert.equal(e.ctx.displayOffDelay.running,false);assert(!e.events.some(x=>x[0]==='display'));
+    const e=environment();await start(e,'alarm-timer','',true);e.ctx.displayPowerFinished('kscreen-doctor --dpms off',{'exit code':1,'exit status':0,stderr:'failed'});assert.equal(warning(e).length,1);assert.equal(e.ctx.mode,'alarm-timer');await expire(e);e.ctx.turnOffDisplay();assert.equal(e.ctx.displayOffDelay.running,false);assert(!e.events.some(x=>x[0]==='display'));
+  });
+  await test('sleep options default to hidden and precede shutdown without resetting old menu orders',async()=>{
+    const read=name=>fs.readFileSync(path.join(__dirname,'../contents',name),'utf8');
+    const context=vm.createContext({});
+    vm.runInContext(read('ui/MenuOrder.js').replace(/^\.pragma library$/m,''),context);
+    const old=['alarm-clock','alarm-timer','clock','timer'];
+    const expected=['alarm-clock','alarm-timer','sleep-clock','sleep-timer','clock','timer'];
+    const normalise=values=>Array.from(context.validatedOrder(values));
+    assert.deepEqual(normalise([]),expected);
+    assert.deepEqual(normalise(old),expected);
+    assert.deepEqual(normalise(['timer','alarm-timer','clock','alarm-clock']),['sleep-clock','sleep-timer','timer','alarm-timer','clock','alarm-clock']);
+    const custom=['timer','alarm-clock','sleep-timer','sleep-clock','clock','alarm-timer'];
+    assert.deepEqual(normalise(custom),custom);
+    assert.deepEqual(normalise(['timer','timer','clock','alarm-clock']),expected);
+    assert.deepEqual(Array.from(context.move(expected,2,-1)),['alarm-clock','sleep-clock','alarm-timer','sleep-timer','clock','timer']);
+    assert.deepEqual(Array.from(context.popupOrder(old,'bottom')),[...expected,'display-separator','display-off']);
+    const config=read('config/main.xml');
+    assert(config.includes('<default>'+expected.join(',')+'</default>'));
+    for(const key of ['showSleepTime','showSleepCountdown']){
+      assert.match(config,new RegExp('<entry name="'+key+'" type="Bool">\\s*<default>false</default>'));
+      assert(read('ui/configMenu.qml').includes('property bool cfg_'+key+': false'));
+      assert(read('ui/configMenu.qml').includes('Number(cfg_'+key+')'));
+      assert(read('ui/main.qml').includes('visible: !api.active && Plasmoid.configuration.'+key));
+    }
+  });
+  await test('sleep preset and custom menu handlers select the intended mode',async()=>{
+    const main=fs.readFileSync(path.join(__dirname,'../contents/ui/main.qml'),'utf8');
+    assert.match(main,/visualParent = sleepClockMenuItem.action\s*onPresetSelected: value => root.startClockPreset\("sleep-clock", value\)\s*onCustomSelected: inputDialog.openFor\("sleep-clock"\)/);
+    assert.match(main,/visualParent = sleepTimerMenuItem.action\s*onPresetSelected: minutes => root.startPreset\("sleep-timer", minutes\)\s*onCustomSelected: inputDialog.openFor\("sleep-timer"\)/);
+    const fn=main.match(/^    function formatDisplayTime\([^\n]+\) \{[\s\S]*?^    \}/m)[0];
+    const context=vm.createContext({formatAbsoluteTime:()=> 'time',Times:{formatTimer:()=> 'countdown'}});
+    vm.runInContext(fn,context);
+    assert.equal(context.formatDisplayTime('sleep-clock',1,10,'12','always','minutes'),'time');
+    assert.equal(context.formatDisplayTime('sleep-timer',1,10,'12','always','minutes'),'countdown');
   });
   await test('busy activation rejected',async()=>{
     const e=environment();e.ctx.busy=true;assert.equal(await start(e),false);assert.equal(e.ctx.mode,'');
@@ -323,7 +595,7 @@ async function test(name,fn){await fn();passed++;console.log('PASS: '+name);}
       assert.deepEqual(e.events.filter(x=>x[0]==='alarm'),behaviour==='sound'?[]:[['alarm','Tea &amp; &lt;cake&gt;']]);
       assert.deepEqual(e.events.filter(x=>x[0]==='sound'),behaviour==='notification'?[]:[['sound',file]]);
       assert.equal(e.ctx.alarmSound,'');assert.equal(e.ctx.alarmBehaviour,'both');
-      assert.equal(e.ctx.busy,false);assert.equal(calls(e,'PowerOff').length,0);
+      assert.equal(e.ctx.busy,false);assert.equal(powerActions(e).length,0);
     });
   }
   await test('replacing alarm captures the replacement behaviour and sound',async()=>{

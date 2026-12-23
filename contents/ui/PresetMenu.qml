@@ -4,7 +4,7 @@ import QtQml.Models
 import org.kde.plasma.extras as PlasmaExtras
 import "PresetTimes.js" as Times
 
-// The four scheduling submenus share this definition.
+// All scheduling submenus share this definition.
 PlasmaExtras.Menu {
     id: menu
     required property var presets

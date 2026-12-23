@@ -32,4 +32,9 @@ ConfigModel {
         icon: "view-list-details"
         source: "configMenu.qml"
     }
+    ConfigCategory {
+        name: i18n("Power notification")
+        icon: "notification-active"
+        source: "configPowerNotification.qml"
+    }
 }

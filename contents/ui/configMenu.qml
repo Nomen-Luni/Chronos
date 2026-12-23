@@ -14,10 +14,13 @@ KCM.SimpleKCM {
     property string cfg_screenSleepPosition: "top"
     property bool cfg_showAlarmTime: true
     property bool cfg_showAlarmCountdown: true
+    property bool cfg_showSleepTime: false
+    property bool cfg_showSleepCountdown: false
     property bool cfg_showShutdownTime: true
     property bool cfg_showShutdownCountdown: true
 
     readonly property int enabledCount: Number(cfg_showAlarmTime) + Number(cfg_showAlarmCountdown)
+        + Number(cfg_showSleepTime) + Number(cfg_showSleepCountdown)
         + Number(cfg_showShutdownTime) + Number(cfg_showShutdownCountdown)
 
     // A custom nextCheckState changes checkState without emitting toggled.
@@ -34,6 +37,8 @@ KCM.SimpleKCM {
         switch (mode) {
         case "alarm-clock": return i18n("Alarm (time)")
         case "alarm-timer": return i18n("Alarm (countdown)")
+        case "sleep-clock": return i18n("Sleep (time)")
+        case "sleep-timer": return i18n("Sleep (countdown)")
         case "clock": return i18n("Shutdown (time)")
         case "timer": return i18n("Shutdown (countdown)")
         }
@@ -44,6 +49,8 @@ KCM.SimpleKCM {
         switch (mode) {
         case "alarm-clock": return "cfg_showAlarmTime"
         case "alarm-timer": return "cfg_showAlarmCountdown"
+        case "sleep-clock": return "cfg_showSleepTime"
+        case "sleep-timer": return "cfg_showSleepCountdown"
         case "clock": return "cfg_showShutdownTime"
         case "timer": return "cfg_showShutdownCountdown"
         }
@@ -135,7 +142,7 @@ KCM.SimpleKCM {
         title: i18n("Menu options")
         standardButtons: QQC2.Dialog.Ok
         contentItem: QQC2.Label {
-            text: i18n("At least one alarm or shutdown option must remain enabled.")
+            text: i18n("At least one scheduling option must remain enabled.")
             wrapMode: Text.WordWrap
         }
     }

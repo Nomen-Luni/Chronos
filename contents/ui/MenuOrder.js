@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 .pragma library
 
-// Accept a complete, valid order; otherwise use the default order.
+// Preserve the configured order, inserting newly added sleep modes before shutdown.
 function validatedOrder(order) {
-    const defaults = ["alarm-clock", "alarm-timer", "clock", "timer"]
+    const defaults = ["alarm-clock", "alarm-timer", "sleep-clock", "sleep-timer", "clock", "timer"]
     const values = Array.from(order || [])
-    return values.length === defaults.length && defaults.every(mode => values.includes(mode))
-        ? values : defaults
+    if (values.length === defaults.length && defaults.every(mode => values.includes(mode))) return values
+    const previous = ["alarm-clock", "alarm-timer", "clock", "timer"]
+    if (values.length === previous.length && previous.every(mode => values.includes(mode))) {
+        const index = values.findIndex(mode => mode === "clock" || mode === "timer")
+        values.splice(index, 0, "sleep-clock", "sleep-timer")
+        return values
+    }
+    return defaults
 }
 
 function move(order, index, delta) {

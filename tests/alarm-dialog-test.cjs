@@ -15,8 +15,10 @@ const ctx = vm.createContext({Date: class extends Date { static now() { return n
   hourBox: {}, periodBox: {}, minuteBox: {}, durationBox: {}, messageBox: {},
   show(){}, requestActivate(){}, close(){}, submitted(...args){results.push(args);}
 });
-Object.defineProperties(ctx, {isAlarm:{get:()=>ctx.mode.startsWith('alarm')},
-  isRelative:{get:()=>ctx.mode.endsWith('timer')}, showMessage:{get:()=>ctx.isAlarm && ctx.alarmBehaviour!=='sound'}});
+for (const key of ['isAlarm','isSleep','isRelative','showMessage']) {
+  const binding=source.match(new RegExp('readonly property bool '+key+': ([^\\n]+)'))[1];
+  Object.defineProperty(ctx,key,{get:()=>vm.runInContext(binding,ctx)});
+}
 vm.runInContext(methods.join('\n'),ctx);
 let passed=0;
 for (const mode of ['alarm-clock','alarm-timer']) for (const pref of ['both','notification','sound']) {
@@ -26,7 +28,14 @@ for (const mode of ['alarm-clock','alarm-timer']) for (const pref of ['both','no
   ctx.alarmBehaviour='notification';ctx.submit();assert.equal(results.at(-1)[2],'Tea');assert.equal(results.at(-1)[3],'notification');
   assert.equal(ctx.defaultAlarmBehaviour,pref);ctx.openFor(mode);assert.equal(ctx.alarmBehaviour,pref);assert.equal(ctx.messageBox.text,'');passed++;
 }
-for(const mode of ['clock','timer']) {ctx.openFor(mode);ctx.messageBox.text='Hidden';ctx.submit();assert.equal(results.at(-1)[2],'');passed++;}
+for(const mode of ['clock','timer','sleep-clock','sleep-timer']) {
+  ctx.openFor(mode);ctx.messageBox.text='Hidden';ctx.submit();
+  assert.equal(ctx.isSleep,mode.startsWith('sleep'));
+  assert.equal(ctx.isRelative,mode.endsWith('timer'));
+  assert.equal(results.at(-1)[0],mode);
+  assert.equal(results.at(-1)[1],now+(mode.endsWith('timer')?15*60000:3600000));
+  assert.equal(results.at(-1)[2],'');passed++;
+}
 assert.match(source,/AlarmBehaviourCombo\s*\{\s*visible: dialog.isAlarm/);
 assert.equal((source.match(/visible: dialog.showMessage/g)||[]).length,2);
 assert.match(ui('configAlarm.qml'),/AlarmBehaviourCombo\s*\{/);

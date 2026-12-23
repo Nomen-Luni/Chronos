@@ -22,7 +22,10 @@ PlasmoidItem {
     readonly property var clockPresets: Plasmoid.configuration.timePresets
     readonly property bool isVertical: Plasmoid.formFactor === PlasmaCore.Types.Vertical
     readonly property string modeIcon: api.isAlarmMode(api.mode) ? "notifications"
-        : api.mode === "clock" ? "system-shutdown" : "chronometer"
+        : api.isSleepMode(api.mode) ? "system-suspend"
+        : (api.mode === "clock" || api.mode === "timer") ? "system-shutdown" : "chronometer"
+    readonly property string eventLabel: api.isAlarmMode(api.mode) ? i18n("Alarm")
+        : api.isSleepMode(api.mode) ? i18n("Scheduled sleep") : i18n("Scheduled shutdown")
     readonly property string displayTime: formatDisplayTime(api.mode, api.deadline, api.remainingSeconds,
         Plasmoid.configuration.timeDisplayFormat, Plasmoid.configuration.countdownSecondsDisplay, Plasmoid.configuration.countdownDisplayFormat)
     readonly property bool showDisplayOff: Plasmoid.configuration.screenSleepPosition !== "hidden"
@@ -35,13 +38,13 @@ PlasmoidItem {
     hideOnWindowDeactivate: true
     fullRepresentation: Local.FullRepresentation {
         displayTime: root.displayTime
-        modeLabel: api.active ? (api.isAlarmMode(api.mode) ? i18n("Alarm") : i18n("Scheduled shutdown")) : ""
+        modeLabel: api.active ? root.eventLabel : ""
         displayColour: Plasmoid.configuration.clockFaceColour
         pinned: !root.hideOnWindowDeactivate
         onPinToggled: root.hideOnWindowDeactivate = !root.hideOnWindowDeactivate
     }
     toolTipMainText: api.activating ? "Activating timer…"
-        : api.active ? (api.isAlarmMode(api.mode) ? "Alarm" : "Scheduled shutdown") : "Chronos"
+        : api.active ? root.eventLabel : "Chronos"
     toolTipSubText: api.activating ? "Scheduling timer"
         : api.active ? displayTime + (api.protectedFromSleep ? " — sleep inhibition confirmed at activation"
             : api.inhibitionPending ? " — checking sleep inhibition" : " — sleep not inhibited")
@@ -74,7 +77,7 @@ PlasmoidItem {
 
     function formatDisplayTime(mode, deadline, remainingSeconds, format, secondsDisplay, timerFormat) {
         if (!mode) return ""
-        if (mode !== "timer" && mode !== "alarm-timer")
+        if (mode !== "timer" && mode !== "alarm-timer" && mode !== "sleep-timer")
             return formatAbsoluteTime(deadline, format)
         return Times.formatTimer(remainingSeconds, secondsDisplay, timerFormat)
     }
@@ -100,7 +103,12 @@ PlasmoidItem {
     function activate(mode, deadline, message, expectedMode, expectedDeadline, behaviour, sound) {
         const displayOff = root.turnOffDisplay
         api.activate(mode, deadline, message, expectedMode, expectedDeadline, displayOff, behaviour, sound,
-                     Plasmoid.configuration.displaySleepDelay).then(ok => {
+                     Plasmoid.configuration.displaySleepDelay, {
+                         enabled: Plasmoid.configuration.notifyBeforePowerAction,
+                         advance: Plasmoid.configuration.powerNotificationAdvance,
+                         wakeDisplay: Plasmoid.configuration.wakeDisplayForNotification,
+                         sound: Plasmoid.configuration.powerNotificationSound
+                     }).then(ok => {
             if (!ok || !api.active) return
             root.hideOnWindowDeactivate = !Plasmoid.configuration.pinClockFaceOnActivation
             if (displayOff) root.expanded = false
@@ -168,7 +176,8 @@ PlasmoidItem {
     PlasmaCore.Action {
         id: removeAction
         font: root.menuFont
-        text: "Remove timer"
+        text: api.isAlarmMode(api.mode) ? i18n("Cancel alarm")
+            : api.isSleepMode(api.mode) ? i18n("Cancel sleep") : i18n("Cancel shutdown")
         icon.name: "edit-clear"
         visible: api.active
         enabled: !api.busy
@@ -185,6 +194,7 @@ PlasmoidItem {
         function updateMenuOrder() {
             const items = { "display-off": displayOffMenuItem, "display-separator": clickDisplaySeparator,
                 "alarm-clock": alarmClockMenuItem, "alarm-timer": alarmTimerMenuItem,
+                "sleep-clock": sleepClockMenuItem, "sleep-timer": sleepTimerMenuItem,
                 "clock": clockMenuItem, "timer": timerMenuItem }
             // Inserting an existing item moves it without recreating its submenu.
             for (const mode of root.popupOrder) clickMenu.addMenuItem(items[mode], showClockMenuItem)
@@ -233,6 +243,30 @@ PlasmoidItem {
                 visible: !api.active && Plasmoid.configuration.showAlarmCountdown
             }
             PlasmaExtras.MenuItem {
+                id: sleepClockMenuItem
+                property Binding fixedFontBinding: Binding {
+                    target: sleepClockMenuItem.action
+                    property: "font"
+                    value: root.menuFont
+                }
+                text: "Sleep (time)"
+                icon: "system-suspend"
+                enabled: root.canSetTimer
+                visible: !api.active && Plasmoid.configuration.showSleepTime
+            }
+            PlasmaExtras.MenuItem {
+                id: sleepTimerMenuItem
+                property Binding fixedFontBinding: Binding {
+                    target: sleepTimerMenuItem.action
+                    property: "font"
+                    value: root.menuFont
+                }
+                text: "Sleep (countdown)"
+                icon: "system-suspend"
+                enabled: root.canSetTimer
+                visible: !api.active && Plasmoid.configuration.showSleepCountdown
+            }
+            PlasmaExtras.MenuItem {
                 id: clockMenuItem
                 property Binding fixedFontBinding: Binding {
                     target: clockMenuItem.action
@@ -278,6 +312,23 @@ PlasmoidItem {
             Component.onCompleted: visualParent = alarmTimerMenuItem.action
             onPresetSelected: minutes => root.startPreset("alarm-timer", minutes)
             onCustomSelected: inputDialog.openFor("alarm-timer")
+        }
+        Local.PresetMenu {
+            menuFont: root.menuFont
+            presets: root.clockPresets
+            clock: true
+            timeDisplayFormat: Plasmoid.configuration.timeDisplayFormat
+            Component.onCompleted: visualParent = sleepClockMenuItem.action
+            onPresetSelected: value => root.startClockPreset("sleep-clock", value)
+            onCustomSelected: inputDialog.openFor("sleep-clock")
+        }
+        Local.PresetMenu {
+            menuFont: root.menuFont
+            presets: root.presets
+            countdownDisplayFormat: Plasmoid.configuration.countdownDisplayFormat
+            Component.onCompleted: visualParent = sleepTimerMenuItem.action
+            onPresetSelected: minutes => root.startPreset("sleep-timer", minutes)
+            onCustomSelected: inputDialog.openFor("sleep-timer")
         }
         Local.PresetMenu {
             menuFont: root.menuFont

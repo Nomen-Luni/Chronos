@@ -15,7 +15,7 @@
       <default>false</default>
     </entry>
     <entry name="menuOrder" type="StringList">
-      <default>alarm-clock,alarm-timer,clock,timer</default>
+      <default>alarm-clock,alarm-timer,sleep-clock,sleep-timer,clock,timer</default>
     </entry>
     <entry name="screenSleepPosition" type="String">
       <default>top</default>
@@ -25,6 +25,12 @@
     </entry>
     <entry name="showAlarmCountdown" type="Bool">
       <default>true</default>
+    </entry>
+    <entry name="showSleepTime" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="showSleepCountdown" type="Bool">
+      <default>false</default>
     </entry>
     <entry name="showShutdownTime" type="Bool">
       <default>true</default>
@@ -67,6 +73,18 @@
     </entry>
     <entry name="lastScreenSleep" type="Bool">
       <default>false</default>
+    </entry>
+    <entry name="notifyBeforePowerAction" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="powerNotificationAdvance" type="Int">
+      <default>30</default>
+    </entry>
+    <entry name="wakeDisplayForNotification" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="powerNotificationSound" type="String">
+      <default>system</default>
     </entry>
   </group>
 </kcfg>

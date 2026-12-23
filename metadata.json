@@ -2,10 +2,10 @@
   "KPlugin": {
     "Id": "nomenluni.chronos",
     "Name": "Chronos",
-    "Description": "Alarms and scheduled shutdowns with sleep inhibition",
+    "Description": "Alarms, scheduled sleep and shutdowns with sleep inhibition",
     "Icon": "chronometer",
     "Category": "Date and Time",
-    "Version": "0.1.72",
+    "Version": "0.1.78",
     "License": "GPL-3.0-or-later",
     "Authors": [
       {

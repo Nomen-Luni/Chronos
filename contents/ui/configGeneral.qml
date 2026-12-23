@@ -121,7 +121,7 @@ KCM.SimpleKCM {
             opacity: 0.7
         }
         QQC2.Label {
-            text: i18n("Taskbar icon colour:")
+            text: i18n("Taskbar icon and time colour:")
             Layout.alignment: Qt.AlignLeft
             Layout.topMargin: Kirigami.Units.gridUnit
         }
@@ -152,7 +152,7 @@ KCM.SimpleKCM {
 
     Dialogs.ColorDialog {
         id: colourDialog
-        title: i18n("Taskbar icon colour")
+        title: i18n("Taskbar icon and time colour")
         onAccepted: page.cfg_taskbarIconColour = selectedColor.toString()
     }
 }

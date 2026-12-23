@@ -13,7 +13,8 @@ QQC2.ApplicationWindow {
     property string timeDisplayFormat: "12"
     readonly property bool twelveHour: timeDisplayFormat === "12"
     readonly property bool isAlarm: mode === "alarm-clock" || mode === "alarm-timer"
-    readonly property bool isRelative: mode === "timer" || mode === "alarm-timer"
+    readonly property bool isSleep: mode === "sleep-clock" || mode === "sleep-timer"
+    readonly property bool isRelative: mode === "timer" || mode === "alarm-timer" || mode === "sleep-timer"
     property string defaultAlarmBehaviour: "both"
     property string alarmBehaviour: "both"
     readonly property bool showMessage: isAlarm && alarmBehaviour !== "sound"
@@ -21,7 +22,7 @@ QQC2.ApplicationWindow {
 
     visible: false
     flags: Qt.Dialog
-    title: (isAlarm ? "Alarm" : "Shutdown") + (isRelative ? " (countdown)" : " (time)")
+    title: (isAlarm ? "Alarm" : isSleep ? "Sleep" : "Shutdown") + (isRelative ? " (countdown)" : " (time)")
     width: Kirigami.Units.gridUnit * 20
     height: form.implicitHeight + Kirigami.Units.largeSpacing * 2
     minimumWidth: Kirigami.Units.gridUnit * 20
@@ -56,7 +57,7 @@ QQC2.ApplicationWindow {
         anchors.margins: Kirigami.Units.largeSpacing
 
         QQC2.Label {
-            text: dialog.isAlarm ? "Alarm time" : "Shutdown time"
+            text: dialog.isAlarm ? "Alarm time" : dialog.isSleep ? "Sleep time" : "Shutdown time"
             visible: !dialog.isRelative
         }
         RowLayout {

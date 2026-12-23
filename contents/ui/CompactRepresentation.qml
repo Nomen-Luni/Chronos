@@ -36,6 +36,7 @@ Item {
             font: Kirigami.Theme.fixedWidthFont
             visible: compact.displayTime !== ""
             text: compact.displayTime
+            color: compact.iconColour || Kirigami.Theme.textColor
             Layout.alignment: Qt.AlignCenter
         }
     }
